@@ -30,6 +30,10 @@ const connectConfig: DesktopBridge["connectConfig"] =
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
 const publicConfigDefine = {
+  __T3CODE_T2CODE_BUILD__: JSON.stringify(repoEnv.T3CODE_T2CODE_BUILD === "true"),
+  __T3CODE_FORK_RELEASE_VERSION__: JSON.stringify(
+    repoEnv.T3CODE_FORK_RELEASE_VERSION?.trim() ?? "",
+  ),
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
 };
