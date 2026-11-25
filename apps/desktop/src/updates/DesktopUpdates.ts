@@ -89,6 +89,11 @@ interface DesktopPreparedUpdateInstallResult extends DesktopUpdateActionResult {
 
 const AppUpdateYmlConfig = Schema.Record(Schema.String, Schema.String);
 type AppUpdateYmlConfig = typeof AppUpdateYmlConfig.Type;
+const decodeUpdatePackageMetadata = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ t3codeDisableAutoUpdate: Schema.optional(Schema.Boolean) }),
+  ),
+);
 
 const UpdateInfo = Schema.Struct({
   version: Schema.String,
@@ -383,11 +388,15 @@ function getAutoUpdateDisabledReason(args: {
   appImage?: string | undefined;
   isDebPackage: boolean;
   manualInstall: boolean;
+  disabledByBuild: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
 }): string | null {
   if (args.policy.mode === "off") {
     return args.policy.message ?? "Updates are turned off on this machine.";
+  }
+  if (args.disabledByBuild) {
+    return "Automatic updates are disabled in this build.";
   }
   if (!args.hasUpdateFeedConfig) {
     return "Automatic updates are not available because no update feed is configured.";
@@ -435,8 +444,17 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const disabledByBuild =
+    environment.isPackaged &&
+    (yield* fileSystem
+      .readFileString(environment.path.join(environment.appRoot, "package.json"))
+      .pipe(
+        Effect.flatMap(decodeUpdatePackageMetadata),
+        Effect.map((metadata) => metadata.t3codeDisableAutoUpdate === true),
+        Effect.orElseSucceed(() => false),
+      ));
   // Any user can set the mock flag, so it never replaces an administrator's update source.
-  const mockUpdates = config.mockUpdates && policy.message === null;
+  const mockUpdates = !disabledByBuild && config.mockUpdates && policy.message === null;
 
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
@@ -486,17 +504,17 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const appUpdateYmlConfig = yield* fileSystem
-    .readFileString(environment.appUpdateYmlPath, "utf-8")
-    .pipe(
-      Effect.option,
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.succeed(Option.none<AppUpdateYmlConfig>()),
-          onSome: parseAppUpdateYml,
-        }),
-      ),
-    );
+  const appUpdateYmlConfig = disabledByBuild
+    ? Option.none<AppUpdateYmlConfig>()
+    : yield* fileSystem.readFileString(environment.appUpdateYmlPath, "utf-8").pipe(
+        Effect.option,
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeed(Option.none<AppUpdateYmlConfig>()),
+            onSome: parseAppUpdateYml,
+          }),
+        ),
+      );
 
   // electron-updater uses this marker to install .deb updates with dpkg.
   const isDebPackage =
@@ -540,6 +558,7 @@ export const make = Effect.gen(function* () {
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
         manualInstall,
+        disabledByBuild,
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig:
           Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
@@ -1623,7 +1642,7 @@ export const make = Effect.gen(function* () {
           provider: "generic",
           url: `http://localhost:${config.mockUpdateServerPort}`,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
-      } else if (policy.feedUrl !== undefined) {
+      } else if (!disabledByBuild && policy.feedUrl !== undefined) {
         // The administrator's mirror replaces the GitHub feed baked into app-update.yml.
         yield* electronUpdater.setFeedURL({
           provider: "generic",

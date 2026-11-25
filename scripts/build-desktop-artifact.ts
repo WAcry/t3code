@@ -988,9 +988,12 @@ interface ResolvedBuildOptions {
   readonly keepStage: boolean;
   readonly signed: boolean;
   readonly verbose: boolean;
+  readonly disableAutoUpdate: boolean;
+  readonly t2codeBuild: boolean;
   readonly mockUpdates: boolean;
   readonly mockUpdateServerPort: number | undefined;
   readonly wslRuntime: string | undefined;
+  readonly forkReleaseVersion: string | undefined;
 }
 
 interface StagePackageJson {
@@ -998,6 +1001,7 @@ interface StagePackageJson {
   readonly version: string;
   readonly buildVersion: string;
   readonly t3codeCommitHash: string;
+  readonly t3codeDisableAutoUpdate?: true;
   readonly t3codeWebAuthn?: MacWebAuthnEntitlements;
   readonly private: true;
   readonly packageManager: string;
@@ -1796,9 +1800,14 @@ const BuildEnvConfig = Config.all({
   keepStage: Config.Boolean("T3CODE_DESKTOP_KEEP_STAGE").pipe(Config.withDefault(false)),
   signed: Config.Boolean("T3CODE_DESKTOP_SIGNED").pipe(Config.withDefault(false)),
   verbose: Config.Boolean("T3CODE_DESKTOP_VERBOSE").pipe(Config.withDefault(false)),
+  disableAutoUpdate: Config.Boolean("T3CODE_DESKTOP_DISABLE_AUTO_UPDATE").pipe(
+    Config.withDefault(false),
+  ),
+  t2codeBuild: Config.Boolean("T3CODE_T2CODE_BUILD").pipe(Config.withDefault(false)),
   mockUpdates: Config.Boolean("T3CODE_DESKTOP_MOCK_UPDATES").pipe(Config.withDefault(false)),
   mockUpdateServerPort: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
   wslRuntime: Config.String("T3CODE_DESKTOP_WSL_RUNTIME").pipe(Config.option),
+  forkReleaseVersion: Config.String("T3CODE_FORK_RELEASE_VERSION").pipe(Config.withDefault("")),
 });
 
 const MockUpdateServerPortSchema = Schema.NumberFromString.check(
@@ -1902,9 +1911,12 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     keepStage,
     signed,
     verbose,
+    disableAutoUpdate: env.disableAutoUpdate || env.t2codeBuild,
+    t2codeBuild: env.t2codeBuild,
     mockUpdates,
     mockUpdateServerPort,
     wslRuntime,
+    forkReleaseVersion: env.forkReleaseVersion.trim() || undefined,
   } satisfies ResolvedBuildOptions;
 });
 
@@ -2937,6 +2949,8 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
   return `${trimmed.slice(0, versionSeparator)}/${trimmed.slice(versionSeparator + 1)}`;
 }
 
+const PUBLIC_APP_REPOSITORY = "https://github.com/WAcry/t3code";
+
 export function resolveDesktopProductName(version: string): string {
   return resolveDesktopUpdateChannel(version) === "nightly"
     ? "T3 Code (Nightly)"
@@ -2959,6 +2973,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
   officeUnpack: readonly string[] = [],
+  disableAutoUpdate = false,
+  t2codeBuild = false,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -2975,6 +2991,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     },
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
+      ...(t2codeBuild ? ["!apps/desktop/prod-resources/linux/*.metainfo.xml"] : []),
       ...(platform === "mac"
         ? resolveMacFileExclusions(arch)
         : platform === "linux"
@@ -3008,7 +3025,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
+  if (!disableAutoUpdate && !t2codeBuild && !isDesktopPreviewVersion(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
@@ -3114,7 +3131,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
+      maintainer: t2codeBuild
+        ? "WAcry <WAcry@users.noreply.github.com>"
+        : "T3 Tools <hello@t3.codes>",
       protocols: [
         {
           name: "T3 Code",
@@ -3138,7 +3157,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
-        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
+        ...(t2codeBuild
+          ? []
+          : [
+              `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
+            ]),
         `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/t3code/copyright`,
       ],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
@@ -3240,6 +3263,13 @@ export const stageWslRuntimeArchive = Effect.fn("stageWslRuntimeArchive")(functi
     `[desktop-artifact] Staged WSL runtime archive at ${input.archivePath} (${digest}).`,
   );
 });
+
+// The Windows installer and its embedded Linux CLI can have different release versions.
+export const wslRuntimeArchiveName = (
+  appVersion: string,
+  arch: typeof BuildArch.Type,
+  forkReleaseVersion?: string,
+) => `t3-${forkReleaseVersion ?? appVersion}-linux-${arch}.tar.gz`;
 
 // A version here would change every tar header, so each Windows update would download the whole
 // archive again. Installers strip this directory. WSL uses the Windows host's architecture.
@@ -4127,6 +4157,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         path.join(extensionDir, file),
       );
     }
+    if (options.t2codeBuild) {
+      const metadataPath = path.join(extensionDir, "metadata.json");
+      const metadata = yield* fs.readFileString(metadataPath);
+      yield* fs.writeFileString(
+        metadataPath,
+        metadata.replace("https://github.com/pingdotgg/t3code", PUBLIC_APP_REPOSITORY),
+      );
+    }
   }
   if (options.platform === "mac" && options.target === "dmg") {
     yield* stageDesktopDmgBackground(
@@ -4184,6 +4222,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  if (options.t2codeBuild) {
+    yield* fs.copyFile(path.join(repoRoot, "LICENSE"), path.join(stageProdResourcesDir, "LICENSE"));
+  }
 
   const configuredMacPasskeySigning =
     options.platform === "mac" && options.signed
@@ -4247,15 +4288,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
+    ...(options.disableAutoUpdate ? { t3codeDisableAutoUpdate: true } : {}),
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
     private: true,
     packageManager: rootPackageJson.packageManager,
-    description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+    description: options.t2codeBuild
+      ? "An unofficial build of T3 Code for coding agents."
+      : "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    homepage: options.t2codeBuild ? PUBLIC_APP_REPOSITORY : "https://t3.codes",
+    author: options.t2codeBuild ? "WAcry" : "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -4273,6 +4316,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
       options.platform === "mac" ? yield* macOfficeUnpackPatterns(repoRoot, stageAppDir) : [],
+      options.disableAutoUpdate,
+      options.t2codeBuild,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4343,7 +4388,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime })
   ) {
     // Only the file name carries the archive's version.
-    const expectedName = `t3-${appVersion}-linux-${options.arch}.tar.gz`;
+    const expectedName = wslRuntimeArchiveName(
+      appVersion,
+      options.arch,
+      options.forkReleaseVersion,
+    );
     if (path.basename(options.wslRuntime) !== expectedName) {
       return yield* new WslRuntimeArchiveNameError({
         archivePath: options.wslRuntime,
