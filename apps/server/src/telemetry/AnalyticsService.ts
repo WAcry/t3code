@@ -22,6 +22,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
@@ -659,3 +660,29 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(AnalyticsService, make);
+
+const disabledStatus = {
+  effectiveTier: "off",
+  configuredTier: "off",
+  lockedBy: "managed_policy",
+  lockDetail: "WAcry",
+} as const satisfies ServerTelemetryStatus;
+
+export const layerDisabled = Layer.succeed(AnalyticsService, {
+  status: Effect.succeed(disabledStatus),
+  statusChanges: Stream.succeed(disabledStatus),
+  setTier: Function.constant(
+    Effect.fail(
+      new TelemetryLockedError({
+        lockedBy: disabledStatus.lockedBy,
+        lockDetail: disabledStatus.lockDetail,
+        effectiveTier: disabledStatus.effectiveTier,
+      }),
+    ),
+  ),
+  record: Function.constant(Effect.succeed(false)),
+  recordError: Function.constant(Effect.succeed(false)),
+  recordOwners: Function.constant(Effect.void),
+  watchOwners: Function.constant(Effect.void),
+  flush: Effect.void,
+});

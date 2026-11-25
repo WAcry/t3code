@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
@@ -289,3 +290,8 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(HealthTelemetry, make);
+
+// The live service writes a crash marker and polls runtime counters even at the Off tier.
+export const layerDisabled = Layer.succeed(HealthTelemetry, {
+  updateSettled: Function.constant(Effect.void),
+});

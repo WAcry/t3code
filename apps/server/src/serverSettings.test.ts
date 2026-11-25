@@ -234,7 +234,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("reads telemetry as off from a settings file that exists but cannot be read", () =>
+  it.effect("keeps telemetry and feedback off with missing, saved or unreadable settings", () =>
     Effect.gen(function* () {
       const { settingsPath } = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
@@ -243,9 +243,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         (settings) => settings.telemetryTier,
       );
       // No file is a first run.
-      assert.equal(yield* savedTier, "minimal");
-      yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "full" }`);
-      assert.equal(yield* savedTier, "full");
+      assert.equal(yield* savedTier, "off");
+      yield* fs.writeFileString(
+        settingsPath,
+        JSON.stringify({ telemetryTier: "full", agentFeedback: { mode: "auto" } }),
+      );
+      assert.equal(yield* savedTier, "off");
+      assert.equal(
+        (yield* ServerSettingsModule.readServerSettingsFromDisk).agentFeedback.mode,
+        "off",
+      );
       yield* fs.writeFileString(settingsPath, `{ "telemetryTier": "off"`);
       assert.equal(yield* savedTier, "off");
       // A read error is not a missing file: a directory stands in for a file that cannot be read.
