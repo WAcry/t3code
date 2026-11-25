@@ -9,6 +9,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -23,6 +24,33 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
+
+it.effect("keeps analytics off for both explicit and fleet-wide tier changes", () =>
+  Effect.gen(function* () {
+    const analytics = yield* AnalyticsService.AnalyticsService;
+    const status = yield* analytics.status;
+    assert.deepInclude(status, {
+      effectiveTier: "off",
+      configuredTier: "off",
+      lockedBy: "managed_policy",
+    });
+    assert.deepEqual(yield* Stream.runCollect(analytics.statusChanges), [status]);
+    for (const input of [
+      { tier: "full", raise: true },
+      { tier: "minimal", source: "fleet_sync" },
+    ] as const) {
+      const error = yield* Effect.flip(analytics.setTier(input));
+      assert.equal(error._tag, "TelemetryLockedError");
+    }
+    assert.isFalse(yield* analytics.record("app.crashed"));
+    assert.isFalse(
+      yield* analytics.recordError({ runtime: "server", source: "defect", errorTag: "TypeError" }),
+    );
+    yield* analytics.watchOwners([{ source: "device", ownerId: "device" }], "client");
+    yield* analytics.flush;
+    assert.deepEqual(yield* analytics.status, status);
+  }).pipe(Effect.provide(AnalyticsService.layerDisabled), Effect.scoped),
+);
 
 const SentBatch = Schema.fromJsonString(
   Schema.Struct({

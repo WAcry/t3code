@@ -644,7 +644,12 @@ jobs:
       - name: Smoke-test CLI archive
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
-        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$CLI_VERSION"
+        env:
+          T2CODE_BUILD: ${{ inputs.t2code_build }}
+        run: |
+          args=()
+          if [[ "$T2CODE_BUILD" == true ]]; then args+=(--expect-telemetry-disabled); fi
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$CLI_VERSION" "${args[@]}"
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive
@@ -1056,7 +1061,12 @@ jobs:
         if: inputs.cli_archive
         background: true
         shell: bash
-        run: node verify/smoke-cli-archive.mjs --archive release-cli/* --expect-version "$CLI_VERSION"
+        env:
+          T2CODE_BUILD: ${{ inputs.t2code_build }}
+        run: |
+          args=()
+          if [[ "$T2CODE_BUILD" == true ]]; then args+=(--expect-telemetry-disabled); fi
+          node verify/smoke-cli-archive.mjs --archive release-cli/* --expect-version "$CLI_VERSION" "${args[@]}"
 
       # Windows PowerShell runs on .NET Framework, so the PowerShell 7 crash on
       # Windows ARM described below does not apply to it.

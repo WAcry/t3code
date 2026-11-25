@@ -1,3 +1,4 @@
+import { WEB_TELEMETRY_ENABLED } from "~/cloud/publicConfig";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -2797,7 +2798,9 @@ export function AboutSettingsPanel() {
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
+  const telemetryOff = WEB_TELEMETRY_ENABLED
+    ? managedTelemetryOffMessage(primaryPolicy, messages)
+    : gt`Telemetry is off on this computer.`;
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>

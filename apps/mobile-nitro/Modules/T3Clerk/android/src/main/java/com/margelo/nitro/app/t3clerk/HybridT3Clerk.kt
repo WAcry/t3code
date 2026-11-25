@@ -34,6 +34,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import com.clerk.api.Clerk
+import com.clerk.api.ClerkConfigurationOptions
 import com.clerk.api.FrameworkIntegrationApi
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.session.GetTokenOptions
@@ -75,7 +76,11 @@ class HybridT3Clerk : HybridT3ClerkSpec() {
     Promise.async {
       val adopted = withContext(Dispatchers.Main) {
         if (configuredKey == publishableKey) return@withContext false
-        Clerk.initialize(AndroidHost.context.applicationContext, publishableKey)
+        Clerk.initialize(
+          AndroidHost.context.applicationContext,
+          publishableKey,
+          ClerkConfigurationOptions(telemetryEnabled = false),
+        )
         configuredKey = publishableKey
         runCatching { Clerk.attachActivity(AndroidHost.activity) }
         adoptLegacySession()
