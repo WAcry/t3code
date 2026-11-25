@@ -43,6 +43,8 @@ export interface UpdatesHarnessOptions {
   readonly platform?: NodeJS.Platform;
   readonly packageType?: string | undefined;
   readonly extractedAppImage?: boolean;
+  readonly packageMetadata?: string;
+  readonly appUpdateYml?: string;
   readonly installRecord?: string | undefined;
   readonly policy?: DesktopUpdatePolicy.UpdatePolicy;
   readonly appVersion?: string;
@@ -286,24 +288,32 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
               pathOrDescriptor: path,
             }),
           ),
-    readFileString: (path) => {
-      const marker = updateMarkerContents.get(path);
-      if (marker !== undefined) return Effect.succeed(marker);
-      const installRecord = isInstallRecord(path)
-        ? (installRecords.get(path) ?? previousInstallRecord)
-        : undefined;
-      if (installRecord !== undefined) return Effect.succeed(installRecord);
-      return path === "/missing/resources/package-type" && options.packageType !== undefined
-        ? Effect.succeed(options.packageType)
-        : Effect.fail(
-            PlatformError.systemError({
-              module: "FileSystem",
-              method: "readFileString",
-              _tag: "NotFound",
-              pathOrDescriptor: path,
-            }),
-          );
-    },
+    readFileString: Effect.fn("readFileString")(
+      (path: string): Effect.Effect<string, PlatformError.PlatformError> => {
+        const marker = updateMarkerContents.get(path);
+        if (marker !== undefined) return Effect.succeed(marker);
+        if (path.endsWith("package.json") && options.packageMetadata !== undefined) {
+          return Effect.succeed(options.packageMetadata);
+        }
+        if (path.endsWith("app-update.yml") && options.appUpdateYml !== undefined) {
+          return Effect.succeed(options.appUpdateYml);
+        }
+        const installRecord = isInstallRecord(path)
+          ? (installRecords.get(path) ?? previousInstallRecord)
+          : undefined;
+        if (installRecord !== undefined) return Effect.succeed(installRecord);
+        return path === "/missing/resources/package-type" && options.packageType !== undefined
+          ? Effect.succeed(options.packageType)
+          : Effect.fail(
+              PlatformError.systemError({
+                module: "FileSystem",
+                method: "readFileString",
+                _tag: "NotFound",
+                pathOrDescriptor: path,
+              }),
+            );
+      },
+    ),
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>

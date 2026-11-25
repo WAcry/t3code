@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from "./cliRelease.ts";
+import {
+  cliArchivePlatformKey,
+  cliArchiveTarCommand,
+  cliReleaseAssetUrl,
+  newestCliReleaseVersion,
+  parseChecksums,
+} from "./cliRelease.ts";
 
 describe("cliRelease", () => {
   it("parses sha256sum output including binary-mode markers", () => {
@@ -23,6 +29,27 @@ describe("cliRelease", () => {
       "D:\\Win\\System32\\tar.exe",
     );
     expect(cliArchiveTarCommand("win32", {})).toBe("C:\\Windows\\System32\\tar.exe");
+  });
+
+  it("selects only Linux and Windows archives for the fork", () => {
+    const version = "0.1.19-nightly.20261226.6820-pr28845.4";
+    for (const arch of ["x64", "arm64"]) {
+      expect(cliArchivePlatformKey("linux", arch, version)).toBe(`linux-${arch}`);
+      expect(cliArchivePlatformKey("win32", arch, version)).toBe(`win32-${arch}`);
+      expect(cliArchivePlatformKey("darwin", arch, version)).toBeUndefined();
+    }
+    expect(cliArchivePlatformKey("darwin", "arm64", "1.2.3")).toBe("darwin-arm64");
+  });
+
+  it("downloads fork archives and checksums from the fork release", () => {
+    const version = "0.1.12-nightly.20261123.5165-pr28845.4";
+    const file = `t3-${version}-linux-x64.tar.gz`;
+    expect(cliReleaseAssetUrl(version, file)).toBe(
+      `https://github.com/WAcry/t3code/releases/download/v${version}/${file}`,
+    );
+    expect(cliReleaseAssetUrl(version, "SHA256SUMS", "https://example.com/upstream-mirror")).toBe(
+      `https://github.com/WAcry/t3code/releases/download/v${version}/SHA256SUMS`,
+    );
   });
 
   it("picks the newest non-draft release on the requested channel", () => {

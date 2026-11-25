@@ -17,6 +17,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
+import { cliArchiveFileName } from "./build-cli-archive.ts";
+import { BRAND_ASSET_PATHS } from "./lib/brand-assets.ts";
 import {
   buildDesktopBundles,
   BundleNotSelfContainedError,
@@ -32,6 +34,8 @@ import {
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
   StagePackageMutationOutsideStageError,
+  resolveDesktopBuildIconAssets,
+  resolveDesktopWebAssetBrand,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -46,6 +50,7 @@ import {
   WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE,
   WSL_RUNTIME_ARCHIVE_HASH_NAME,
   WSL_RUNTIME_ARCHIVE_NAME,
+  wslRuntimeArchiveName,
   wslRuntimeArchiveStem,
 } from "./build-desktop-artifact.ts";
 import {
@@ -356,6 +361,100 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           releaseType: "release",
         },
       ]);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("omits the feed without changing the identity of a manual-update nightly", () =>
+    Effect.gen(function* () {
+      const buildNightly = (disableAutoUpdate: boolean) =>
+        createBuildConfig(
+          "mac",
+          "dmg",
+          "0.1.12-nightly.20261123.5151",
+          false,
+          false,
+          undefined,
+          undefined,
+          false,
+          "arm64",
+          [],
+          disableAutoUpdate,
+        );
+      const standard = yield* buildNightly(false);
+      const manual = yield* buildNightly(true);
+
+      assert.isArray(standard.publish);
+      assert.deepStrictEqual(manual, { ...standard, publish: null });
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("keeps upstream branding and application identity in the fork build", () =>
+    Effect.gen(function* () {
+      const version = "0.1.12-nightly.20261123.5165";
+      const mac = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        version,
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "x64",
+        [],
+        false,
+        true,
+      );
+      const win = yield* createBuildConfig(
+        "win",
+        "nsis",
+        version,
+        false,
+        false,
+        undefined,
+        undefined,
+        true,
+        "x64",
+        [],
+        false,
+        true,
+      );
+      const upstream = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        version,
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      for (const build of [mac, win]) {
+        assert.equal(build.appId, upstream.appId);
+        assert.equal(build.productName, upstream.productName);
+        assert.equal(build.artifactName, upstream.artifactName);
+        assert.isNull(build.publish);
+      }
+      assert.deepEqual(mac.dmg, upstream.dmg);
+      assert.includeMembers(win.extraResources as unknown[], [WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE]);
+      assert.equal(resolveDesktopWebAssetBrand(version), "nightly");
+      assert.deepEqual(resolveDesktopBuildIconAssets(version), {
+        macIconPng: BRAND_ASSET_PATHS.nightlyMacIconPng,
+        linuxIconPng: BRAND_ASSET_PATHS.nightlyLinuxIconPng,
+        windowsIconIco: BRAND_ASSET_PATHS.nightlyWindowsIconIco,
+      });
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
@@ -736,6 +835,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         }),
       ),
   );
+
+  it("expects the fork Linux archive even when Windows keeps the upstream desktop version", () => {
+    const desktop = "0.1.12-nightly.20261123.5165";
+    const fork = `${desktop}-pr28845.4`;
+    for (const arch of ["x64", "arm64"] as const) {
+      assert.equal(
+        wslRuntimeArchiveName(desktop, arch, fork),
+        cliArchiveFileName(fork, "linux", arch),
+      );
+      assert.equal(
+        wslRuntimeArchiveName(desktop, arch),
+        cliArchiveFileName(desktop, "linux", arch),
+      );
+    }
+  });
 
   it.effect("rejects a Windows package missing its expected WSL runtime", () =>
     Effect.scoped(

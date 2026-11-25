@@ -443,7 +443,7 @@ const fetchNamedReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_named_relea
 const downloadArchive = Effect.fn("cloud.pinned_runtime.download_archive")(function* (
   input: PinnedRuntimeInstallInput,
 ) {
-  const platformKey = cliArchivePlatformKey(input.platform, input.arch);
+  const platformKey = cliArchivePlatformKey(input.platform, input.arch, input.version);
   if (platformKey === undefined) {
     return yield* new PinnedRuntimeInstallError({
       step: `selecting a t3 release archive for ${input.platform}-${input.arch}`,
@@ -588,7 +588,7 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
     entryExists && Option.isSome(sentinel) && sentinel.value.trim() === input.version;
   if (alreadyPinned) {
     if (input.requirePublishedRelease === true) {
-      const platformKey = cliArchivePlatformKey(input.platform, input.arch);
+      const platformKey = cliArchivePlatformKey(input.platform, input.arch, input.version);
       if (platformKey === undefined) {
         return yield* new PinnedRuntimeInstallError({
           step: `selecting a t3 release archive for ${input.platform}-${input.arch}`,

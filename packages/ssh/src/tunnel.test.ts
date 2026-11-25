@@ -168,6 +168,17 @@ describe("ssh tunnel scripts", () => {
     }
   });
 
+  it("omits the unavailable Darwin download from the fork runner", () => {
+    const script = SshTunnel.buildRemoteT3RunnerScript({
+      archiveVersion: "0.1.19-nightly.20261226.6820-pr28845.4",
+    });
+    assert.notInclude(script, "darwin-arm64");
+    assert.include(script, "linux-x64");
+    assert.include(script, "linux-arm64");
+    assert.include(SshTunnel.buildRemoteT3RunnerScript(ARCHIVE), "darwin-arm64");
+    assert.equal(NodeChildProcess.spawnSync("sh", ["-n"], { input: script }).status, 0);
+  });
+
   it.each([
     { installed: ARCHIVE.archiveVersion, status: 0, reuses: true },
     { installed: "9.9.9", status: 0, reuses: false },

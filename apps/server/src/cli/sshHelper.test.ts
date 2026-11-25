@@ -37,3 +37,11 @@ it("treats a response cut off mid-body as not ready", async () => {
     server.close();
   }
 });
+
+it("a fork SSH runner reuses a matching fork server but replaces a managed upstream server", () => {
+  const ownVersion = "0.1.12-nightly.20261123.5165-pr28845.4";
+  assert.isTrue(keepsRunningServer(runtime({ serverVersion: ownVersion }), 42, ownVersion));
+  assert.isFalse(
+    keepsRunningServer(runtime({ serverVersion: "0.1.13-nightly.20261124.5220" }), 42, ownVersion),
+  );
+});
