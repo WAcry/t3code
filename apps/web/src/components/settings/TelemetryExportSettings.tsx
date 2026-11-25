@@ -61,6 +61,7 @@ function runningOverride(
 type EndpointCheck = { readonly url: string; readonly result: OtlpEndpointCheckResult | null };
 
 const isHttpUrl = (url: string) => /^https?:\/\/./i.test(url);
+const exportDisabledLabel = msg({ context: "export disabled" })`Off`;
 
 function endpointStatus(
   url: string,
@@ -69,7 +70,7 @@ function endpointStatus(
 ) {
   if (url === "") {
     return {
-      label: resolve(msg({ context: "export disabled" })`Off`),
+      label: resolve(exportDisabledLabel),
       tone: "neutral",
     } as const;
   }
@@ -99,6 +100,7 @@ function endpointStatus(
 
 export function TelemetryExportSettings() {
   const gt = useGT();
+  const messages = useMessages();
   const { environment, scope, connectedEnvironments } = useSettingsScope();
   const resolvedEnvironment =
     scope.kind === "environment"
@@ -106,6 +108,15 @@ export function TelemetryExportSettings() {
       : connectedEnvironments?.length === 1
         ? (environment ?? connectedEnvironments[0] ?? null)
         : null;
+  if (resolvedEnvironment?.serverConfig?.environment.capabilities.otlpEndpointCheck === false) {
+    return (
+      <SettingsSection title={gt`OpenTelemetry export`} id="telemetry-export">
+        <p className="text-meta px-4 py-4 text-muted-foreground sm:px-5">
+          {messages(exportDisabledLabel)}
+        </p>
+      </SettingsSection>
+    );
+  }
   if (!resolvedEnvironment) {
     return (
       <SettingsSection title={gt`OpenTelemetry export`} id="telemetry-export">

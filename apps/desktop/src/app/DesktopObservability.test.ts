@@ -1,4 +1,3 @@
-import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -69,31 +68,6 @@ const layerEnvironmentFor = (
       ),
     ),
   );
-
-interface ExportedRequest {
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: string;
-}
-
-const layerCollector = (requests: Array<ExportedRequest>) =>
-  Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        requests.push({
-          url: request.url,
-          headers: request.headers,
-          body:
-            request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "",
-        });
-        return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
-      }),
-    ),
-  );
-
-// A developer's own OTEL_* variables would otherwise pick the endpoints.
-const layerEmptyEnv = ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }));
 
 const encodeObservabilitySettingsFile = Schema.encodeSync(
   Schema.fromJsonString(
@@ -190,10 +164,7 @@ describe("DesktopObservability", () => {
           (record) => record.name === "desktop.observability.backendOutput.writeOutputChunk",
         ),
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici, layerEmptyEnv)),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("retains only the last mebibyte of backend child output", () =>
@@ -257,14 +228,25 @@ describe("DesktopObservability", () => {
       assert.equal(text.split("\n", 1)[0], "chec");
       assert.equal(new TextEncoder().encode(text).byteLength, 2 * (maxBufferedBytes - 1) + 4);
       assert.isFalse(text.includes("y"));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici, layerEmptyEnv)),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("stops every export when the OpenTelemetry SDK is disabled", () => {
-    const requests: Array<ExportedRequest> = [];
+  it.effect("keeps traces and logs local even when an OTLP receiver is configured", () => {
+    const requests: string[] = [];
+    const env = {
+      T3CODE_OTEL_SDK_DISABLED: "false",
+      OTEL_SDK_DISABLED: "false",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "https://env.example.com",
+    };
+    const collector = Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.sync(() => {
+          requests.push(request.url);
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }));
+        }),
+      ),
+    );
     return Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -273,12 +255,13 @@ describe("DesktopObservability", () => {
       const layerEnvironment = layerEnvironmentFor(baseDir);
       yield* writeObservabilitySettings(layerEnvironment, {
         otlpTracesUrl: "https://settings.example.com/v1/traces",
+        otlpMetricsUrl: "https://settings.example.com/v1/metrics",
         otlpLogsUrl: "https://settings.example.com/v1/logs",
       });
 
       yield* Effect.scoped(
-        Effect.logInfo("desktop log stays local when disabled").pipe(
-          Effect.withSpan("desktop-disabled-test"),
+        Effect.logInfo("desktop log stays local").pipe(
+          Effect.withSpan("desktop-local-only-test"),
           Effect.provide(DesktopObservability.layer.pipe(Layer.provideMerge(layerEnvironment))),
         ),
       );
@@ -289,8 +272,8 @@ describe("DesktopObservability", () => {
       Effect.provide(
         Layer.mergeAll(
           NodeServices.layer,
-          layerCollector(requests),
-          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { OTEL_SDK_DISABLED: "true" } })),
+          collector,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
         ),
       ),
     );

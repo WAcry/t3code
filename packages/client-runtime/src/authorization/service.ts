@@ -272,7 +272,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           ? yield* resolveDirectBearerWebSocketConnection({
               wsBaseUrl: input.wsBaseUrl,
               bearerToken: input.bearerToken,
-              clientMetadata: presentation.metadata,
               connectionMethod: input.connectionMethod,
             })
           : {
@@ -280,7 +279,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                 wsBaseUrl: input.wsBaseUrl,
                 httpBaseUrl: input.httpBaseUrl,
                 bearerToken: input.bearerToken,
-                clientMetadata: presentation.metadata,
                 connectionMethod: input.connectionMethod,
               }).pipe(
                 Effect.mapError(mapRemoteEnvironmentError),
@@ -322,7 +320,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                 }),
             ),
           ),
-        clientMetadata: presentation.metadata,
         connectionMethod: directEndpoint === undefined ? "relay" : "direct",
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       });
@@ -662,7 +659,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
                   proofError(msg("Could not create the websocket authorization proof.")),
                 ),
               ),
-          clientMetadata: presentation.metadata,
           connectionMethod: "direct",
         }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.result);
       let credential = yield* directDpopToken(connection);
