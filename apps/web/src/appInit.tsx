@@ -15,7 +15,7 @@ import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from ".
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
-import { setServerRelayTelemetry } from "./cloud/publicConfig";
+import { WEB_TELEMETRY_ENABLED, setServerRelayTelemetry } from "./cloud/publicConfig";
 import { startClientErrorReporting } from "./lib/clientErrorReporting";
 import { startTelemetry } from "./lib/telemetryFleet";
 import {
@@ -316,11 +316,13 @@ export function startAppServices(): AppRouter {
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
-  appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
-    immediate: true,
-  });
-  startTelemetry();
-  startClientErrorReporting();
+  if (WEB_TELEMETRY_ENABLED) {
+    appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
+      immediate: true,
+    });
+    startTelemetry();
+    startClientErrorReporting();
+  }
   startEnvironmentThemeRepaint();
   startThemeBackground();
   startBrowserChromeThemeSync(router);
