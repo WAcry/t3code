@@ -87,6 +87,7 @@ import { StatBlock } from "./DiagnosticsSettings";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
 
 function setup(scopeKind: "environment" | "all", connectedCount: number) {
+  state.serverConfig = { environment: { capabilities: {} } };
   state.scopeKind = scopeKind;
   state.connectedCount = connectedCount;
 }
@@ -117,4 +118,13 @@ it("prompts to choose an environment when multiple environments are connected", 
   await expect
     .element(screen.getByText("Choose one environment to configure its telemetry exports."))
     .toBeVisible();
+});
+
+it("shows exports as off when the server disables the capability", async () => {
+  setup("all", 1);
+  state.serverConfig = { environment: { capabilities: { otlpEndpointCheck: false } } };
+  await using screen = await render(<TelemetryExportSettings />);
+  await expect.element(screen.getByText("Off")).toBeVisible();
+  await expect.element(screen.getByLabelText("Traces endpoint")).not.toBeInTheDocument();
+  expect(checkOtlpEndpoint).not.toHaveBeenCalled();
 });
