@@ -75,11 +75,13 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
   };
 }
 
+export const WEB_TELEMETRY_ENABLED = false;
+
 let desktopRelayTelemetry: boolean | null = null;
 let serverRelayTelemetry: boolean | null = null;
 
-// This device's telemetry choice. Unknown until it loads, and nothing is sent until then.
-let clientTelemetryTier: TelemetryTier | null = null;
+// A remote host or a saved Full setting cannot opt this client in.
+let clientTelemetryTier: TelemetryTier | null = "off";
 
 /** Relay traces need this device's choice and the permission of its server or desktop shell. */
 export const relayTracingConsent = makeConsent(
@@ -95,21 +97,14 @@ export function setServerRelayTelemetry(allowed: boolean | null): void {
 }
 
 export function setClientTelemetryTier(tier: TelemetryTier | null): void {
-  clientTelemetryTier = tier;
+  clientTelemetryTier = WEB_TELEMETRY_ENABLED ? tier : "off";
   relayTracingConsent.update();
 }
 
 export const getClientTelemetryTier = () => clientTelemetryTier;
 
-// The settings store imports the connection modules, so it registers its reader here instead.
-let readClientLabs: () => ReadonlyArray<string> = () => [];
-export function setClientLabsReader(read: () => ReadonlyArray<string>): void {
-  readClientLabs = read;
-}
-/** Names of the Labs toggles that are on in this browser, sent to hosts at Full only. */
-export const getClientLabs = () => (clientTelemetryTier === "full" ? readClientLabs() : []);
-
 export function relayTelemetryEnabled(): boolean | null {
+  if (!WEB_TELEMETRY_ENABLED) return false;
   if (typeof window === "undefined") return true;
   if (window.desktopBridge) {
     desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();

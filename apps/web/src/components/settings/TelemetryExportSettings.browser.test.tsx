@@ -62,6 +62,20 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
 }));
 
 import { StatBlock } from "./DiagnosticsSettings";
+import { TelemetryExportSettings } from "./TelemetryExportSettings";
+
+it("hides the export form when the host disables OTLP", async () => {
+  state.serverConfig.environment.capabilities.otlpEndpointCheck = false;
+  state.observability = {
+    ...DEFAULT_SERVER_SETTINGS.observability,
+    otlpTracesUrl: "https://collector.example.test",
+  };
+  await using _screen = await render(<TelemetryExportSettings />, { locale: "en" });
+  await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+  expect(page.getByRole("textbox").elements()).toHaveLength(0);
+  expect(checkOtlpEndpoint).not.toHaveBeenCalled();
+  expect(updateSettings).not.toHaveBeenCalled();
+});
 
 it("names diagnostics stat details buttons in the selected language", async () => {
   await using _screen = await render(

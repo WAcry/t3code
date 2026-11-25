@@ -992,22 +992,9 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
-  // Layers memoize by reference, so this is the same policy the settings layer reads.
-  // The event loop monitor reports stalls to analytics, so it is built over it.
   Layer.provideMerge(
-    Layer.merge(
-      EventLoopMonitor.layer,
-      // The receiver is the one the other layers share: a layer is built once per reference.
-      HealthTelemetry.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
-    ).pipe(
-      Layer.provideMerge(
-        // The secret store lets analytics read the linked account again after an opt-in.
-        AnalyticsService.layer.pipe(
-          Layer.provide(ManagedPolicy.layer),
-          Layer.provide(layerServerSettings),
-          Layer.provide(ServerSecretStore.layer),
-        ),
-      ),
+    Layer.merge(EventLoopMonitor.layer, HealthTelemetry.layerDisabled).pipe(
+      Layer.provideMerge(AnalyticsService.layerDisabled),
     ),
   ),
   Layer.provideMerge(layerExternalLauncher),

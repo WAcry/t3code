@@ -1,3 +1,4 @@
+import { WEB_TELEMETRY_ENABLED } from "~/cloud/publicConfig";
 import { useAtomValue } from "@effect/atom-react";
 import {
   fullTelemetryTargets,
@@ -71,6 +72,7 @@ export function useTelemetryLockedOffMessage(): string | undefined {
   const gt = useGT();
   const note = useHostNote();
   const lock = useAtomValue(primaryTelemetryLockAtom);
+  if (!WEB_TELEMETRY_ENABLED) return gt`Telemetry is off on this computer.`;
   return lock?.status.effectiveTier === "off"
     ? `${gt`Telemetry is off on this computer.`} ${note(lock)}.`
     : undefined;
@@ -207,6 +209,22 @@ function TelemetryChangeDialog({
 
 /** The telemetry level of this device and the hosts it reaches. */
 export function TelemetrySettings() {
+  const gt = useGT();
+  const messages = useMessages();
+  const setting = useSearchableSetting();
+  if (!WEB_TELEMETRY_ENABLED) {
+    return (
+      <SettingsRow
+        {...setting("telemetry")}
+        description={gt`Telemetry is off on this computer.`}
+        control={<span>{messages(TIER_LABELS.off)}</span>}
+      />
+    );
+  }
+  return <EditableTelemetrySettings />;
+}
+
+function EditableTelemetrySettings() {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
