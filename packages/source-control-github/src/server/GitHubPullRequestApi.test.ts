@@ -369,6 +369,7 @@ function thread(id: string, ...commentIds: ReadonlyArray<string>) {
     diffSide: "RIGHT",
     isResolved: false,
     isOutdated: false,
+    firstComment: { nodes: [] },
     comments: threadComments(commentIds, null),
   };
 }
@@ -399,6 +400,7 @@ function reviewThreadsPage(
           },
           latestReviews: { nodes: [] },
           reviewDismissals: { pageInfo: lastPage, nodes: [] },
+          reviewRequestEvents: { nodes: [] },
           commits: { nodes: [] },
         },
       },
@@ -3064,6 +3066,8 @@ layer("GitHubPullRequestApi.layer", (it) => {
                   },
                   pullRequest: {
                     author: { __typename: "User", login: "bilal" },
+                    suggestedReviewers: [],
+                    requestEvents: { nodes: [] },
                     reviewRequests: {
                       nodes: [
                         {

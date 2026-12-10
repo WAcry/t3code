@@ -11,6 +11,7 @@ import type {
   ElicitationRequest,
   ElicitationResult,
   Query as ClaudeQuery,
+  SDKControlGetContextUsageResponse,
   SDKMessage,
   SDKResultMessage,
   SDKUserMessage,
@@ -35,6 +36,7 @@ import {
   ChatImageAttachment,
   CheckpointId,
   ClaudeSettings,
+  type ContextBreakdown,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -114,6 +116,13 @@ import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
+
+const contextUsageUnsupported = Effect.fail(
+  new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+    method: "getContextUsage",
+    cause: new Error("Unsupported control request subtype"),
+  }),
+);
 
 vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof ClaudeSdk>()),
@@ -1029,6 +1038,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                getContextUsage: contextUsageUnsupported,
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -1159,6 +1169,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              getContextUsage: contextUsageUnsupported,
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: Effect.void,
@@ -1400,6 +1411,12 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                getContextUsage: Effect.fail(
+                  new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                    method: "getContextUsage",
+                    cause: new Error("Unsupported control request subtype"),
+                  }),
+                ),
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -1517,6 +1534,7 @@ describe("ClaudeAdapterV2 user tools", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  getContextUsage: contextUsageUnsupported,
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Effect.void,
@@ -1679,6 +1697,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
             mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
             reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
             listPermissionRules: Effect.die("unexpected permission rules read"),
+            getContextUsage: contextUsageUnsupported,
             stopTask: () => Effect.void,
             interrupt: Effect.void,
             close: Effect.void,
@@ -1885,6 +1904,7 @@ describe("ClaudeAdapterV2 resume compaction", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                getContextUsage: contextUsageUnsupported,
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -2251,6 +2271,7 @@ describe("ClaudeAdapterV2 attachments", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  getContextUsage: contextUsageUnsupported,
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Queue.shutdown(messages),
@@ -2803,6 +2824,7 @@ describe("ClaudeAdapterV2 native fork", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                getContextUsage: contextUsageUnsupported,
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Effect.void,
@@ -3129,6 +3151,7 @@ describe("ClaudeAdapterV2 native session identity", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  getContextUsage: contextUsageUnsupported,
                   stopTask: () => Effect.void,
                   interrupt: Effect.void,
                   close: Effect.void,
@@ -3473,6 +3496,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       "mcpServerStatus" | "readMcpResource" | "callMcpTool"
     > &
       Partial<Pick<ClaudeAdapterV2.ClaudeAgentSdkQuerySession, "listPermissionRules">>;
+    readonly getContextUsage?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["getContextUsage"];
     readonly environment?: NodeJS.ProcessEnv;
     readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
     readonly subagentLaunchToolUseId?: string;
@@ -3616,6 +3640,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                   reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                   listPermissionRules: Effect.die("unexpected permission rules read"),
+                  getContextUsage: contextUsageUnsupported,
                   stopTask: options?.stopTask ?? (() => Effect.void),
                   interrupt: Effect.void,
                   close: Queue.shutdown(processMessages),
@@ -3662,6 +3687,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: options?.mcp?.listPermissionRules ?? Effect.succeed([]),
+                getContextUsage: options?.getContextUsage ?? contextUsageUnsupported,
                 stopTask: options?.stopTask ?? (() => Effect.void),
                 interrupt: options?.interrupt ?? Effect.void,
                 close: options?.close?.(sdkMessages) ?? Effect.void,
@@ -9414,75 +9440,108 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("merges cumulative stream usage into the message_start counts", () =>
+  const claudeContextUsage = {
+    categories: [
+      { id: "system_prompt", name: "System prompt", tokens: 3_000, color: "", kind: "used" },
+      { id: "system_tools", name: "System tools", tokens: 9_000, color: "", kind: "used" },
+      { id: "mcp_tools", name: "MCP tools", tokens: 5_000, color: "", kind: "used" },
+      { id: "mcp_tools_deferred", name: "MCP tools", tokens: 20_000, color: "", kind: "deferred" },
+      { id: "mcp_instructions", name: "MCP instructions", tokens: 100, color: "", kind: "used" },
+      { id: "memory_files", name: "Memory files", tokens: 1_200, color: "", kind: "used" },
+      { id: "messages", name: "Messages", tokens: 800, color: "", kind: "used" },
+      { id: "autocompact_buffer", name: "Buffer", tokens: 33_000, color: "", kind: "buffer" },
+      { id: "free_space", name: "Free space", tokens: 900_000, color: "", kind: "free" },
+    ],
+    totalTokens: 19_100,
+    maxTokens: 1_000_000,
+    rawMaxTokens: 1_000_000,
+    percentage: 2,
+    gridRows: [],
+    model: "claude-haiku-5-5",
+    memoryFiles: [],
+    mcpTools: [
+      { name: "thread_read", serverName: "t3-code", tokens: 1_500, isLoaded: true },
+      { name: "request_secret", serverName: "t3-code", tokens: 500 },
+      { name: "thread_send", serverName: "t3-code", tokens: 900, isLoaded: false },
+      { name: "search", serverName: "docs", tokens: 3_000, isLoaded: true },
+    ],
+    agents: [],
+    isAutoCompactEnabled: true,
+    apiUsage: null,
+  } satisfies SDKControlGetContextUsageResponse;
+
+  it.effect.each([
+    {
+      name: "attaches Claude's in-window categories at turn end, with T3 tools split out",
+      getContextUsage: Effect.succeed(claudeContextUsage),
+      timesOut: false,
+      breakdowns: [
+        [
+          { kind: "system_prompt", tokens: 3_000 },
+          { kind: "system_tools", tokens: 9_000 },
+          { kind: "mcp_tools", tokens: 3_000 },
+          { kind: "other", tokens: 100 },
+          { kind: "memory_files", tokens: 1_200 },
+          { kind: "messages", tokens: 800 },
+          { kind: "t3_tools", tokens: 2_000 },
+        ],
+      ] satisfies ReadonlyArray<ContextBreakdown>,
+    },
+    {
+      name: "keeps plain usage when Claude cannot report categories",
+      getContextUsage: contextUsageUnsupported,
+      timesOut: false,
+      breakdowns: [] satisfies ReadonlyArray<ContextBreakdown>,
+    },
+    {
+      name: "completes the turn when Claude's context summary never responds",
+      getContextUsage: Effect.never,
+      timesOut: true,
+      breakdowns: [] satisfies ReadonlyArray<ContextBreakdown>,
+    },
+  ])("$name", ({ getContextUsage, timesOut, breakdowns }) =>
     Effect.gen(function* () {
+      const contextRequested = yield* Deferred.make<void>();
       const harness = yield* makeWakeHarnessWithOptions({
-        settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "150000" },
+        getContextUsage: Deferred.succeed(contextRequested, undefined).pipe(
+          Effect.andThen(getContextUsage),
+        ),
       });
       yield* harness.runtime.startTurn(
         makeClaudeTestTurnInput({
           threadId: harness.threadId,
           providerThread: harness.providerThread,
           now: yield* DateTime.now,
-          attemptId: RunAttemptId.make("attempt-merged-stream-usage"),
+          attemptId: RunAttemptId.make("attempt-context-breakdown"),
           text: "Continue.",
           attachments: [],
         }),
       );
-      const startUsage = {
-        input_tokens: 10,
-        output_tokens: 1,
-        cache_creation_input_tokens: 200,
-        cache_read_input_tokens: 1_000,
-      };
-      const frames = [
-        usageStreamFrame({
-          type: "message_start",
-          message: { id: "msg_native", usage: startUsage },
-        }),
-        usageSnapshotFrame("msg_native", "00000000-0000-4000-8000-000000000680", startUsage),
-        usageStreamFrame({
-          type: "message_delta",
-          delta: { stop_reason: null, stop_sequence: null },
-          usage: { input_tokens: null, output_tokens: 20 },
-        }),
-        usageStreamFrame({
-          type: "message_delta",
-          delta: { stop_reason: "end_turn", stop_sequence: null },
-          usage: {
-            input_tokens: 25,
-            output_tokens: 50,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 1_000,
-          },
-        }),
-        usageSnapshotFrame("msg_native", "00000000-0000-4000-8000-000000000681", startUsage),
-        claudeSdkFrame({
-          type: "system",
-          subtype: "compact_boundary",
-          compact_metadata: { trigger: "auto", pre_tokens: 1_075, post_tokens: 400 },
-          uuid: "00000000-0000-4000-8000-000000000682",
-          session_id: WAKE_NATIVE_SESSION,
-        }),
-        usageSnapshotFrame("msg_native", "00000000-0000-4000-8000-000000000684", startUsage),
-        usageStreamFrame({
-          type: "message_delta",
-          delta: { stop_reason: "end_turn", stop_sequence: null },
-          usage: { input_tokens: null, output_tokens: 60 },
-        }),
-        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000683", result: "Done." }),
-      ];
-      for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
+      const usage = { ...zeroUsage, input_tokens: 19_000, output_tokens: 100 };
+      yield* Queue.offer(
+        harness.sdkMessages,
+        usageStreamFrame({ type: "message_start", message: { id: "msg_breakdown", usage } }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000690", result: "OK" }),
+      );
+      yield* Deferred.await(contextRequested);
+      if (timesOut) yield* TestClock.adjust("2 seconds");
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, "completed");
-      assert.deepEqual(reportedContextTokens(harness.events), [1_211, 1_230, 1_075, 400]);
+      const usages = harness.events.flatMap((event) =>
+        event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
+          ? [event.providerTurn.tokenUsage]
+          : [],
+      );
       assert.deepEqual(
-        harness.events.flatMap((event) =>
-          event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
-            ? [event.providerTurn.tokenUsage.autoCompactThreshold]
-            : [],
-        ),
-        [117_000, 117_000, 117_000, 117_000],
+        usages.map((tokenUsage) => tokenUsage.usedTokens),
+        [19_100, ...breakdowns.map(() => 19_100)],
+      );
+      assert.deepEqual(
+        usages.flatMap((tokenUsage) => (tokenUsage.breakdown ? [tokenUsage.breakdown] : [])),
+        breakdowns,
       );
     }).pipe(
       Effect.provide(
@@ -9494,6 +9553,172 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     ),
+  );
+
+  it.effect("rejects a steer that arrives while waiting for the final context summary", () =>
+    Effect.gen(function* () {
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const contextRequested = yield* Deferred.make<void>();
+      const releaseContext = yield* Deferred.make<SDKControlGetContextUsageResponse>();
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: Deferred.succeed(contextRequested, undefined).pipe(
+          Effect.andThen(Deferred.await(releaseContext)),
+        ),
+      });
+      const input = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("attempt-steer-context-summary-race"),
+        text: "Continue.",
+        attachments: [],
+      });
+      yield* harness.runtime.startTurn(input);
+      const usage = { ...zeroUsage, input_tokens: 19_000, output_tokens: 100 };
+      yield* Queue.offer(
+        harness.sdkMessages,
+        usageStreamFrame({ type: "message_start", message: { id: "msg_steer_race", usage } }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000691", result: "OK" }),
+      );
+      yield* Deferred.await(contextRequested);
+      const steer = yield* harness.runtime
+        .steerTurn({
+          threadId: harness.threadId,
+          runId: input.runId,
+          providerThread: harness.providerThread,
+          providerTurnId: idAllocator.derive.providerTurn({
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeTurnId: `turn:${input.attemptId}`,
+          }),
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("steer-during-context-summary"),
+            text: "Too late.",
+            attachments: [],
+          },
+        })
+        .pipe(Effect.result);
+      assert.equal(steer._tag, "Failure");
+      assert.lengthOf(harness.offeredMessages, 1);
+
+      yield* Deferred.succeed(releaseContext, claudeContextUsage);
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, "completed");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect.each([400, undefined])(
+    "merges stream usage and clears categories after compaction to %s",
+    (postTokens) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "150000" },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-merged-stream-usage"),
+            text: "Continue.",
+            attachments: [],
+          }),
+        );
+        const startUsage = {
+          input_tokens: 10,
+          output_tokens: 1,
+          cache_creation_input_tokens: 200,
+          cache_read_input_tokens: 1_000,
+        };
+        const frames = [
+          usageStreamFrame({
+            type: "message_start",
+            message: { id: "msg_native", usage: startUsage },
+          }),
+          usageSnapshotFrame("msg_native", "00000000-0000-4000-8000-000000000680", startUsage),
+          usageStreamFrame({
+            type: "message_delta",
+            delta: { stop_reason: null, stop_sequence: null },
+            usage: { input_tokens: null, output_tokens: 20 },
+          }),
+          usageStreamFrame({
+            type: "message_delta",
+            delta: { stop_reason: "end_turn", stop_sequence: null },
+            usage: {
+              input_tokens: 25,
+              output_tokens: 50,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 1_000,
+            },
+          }),
+          usageSnapshotFrame("msg_native", "00000000-0000-4000-8000-000000000681", startUsage),
+          claudeSdkFrame({
+            type: "system",
+            subtype: "compact_boundary",
+            compact_metadata: {
+              trigger: "auto",
+              pre_tokens: 1_075,
+              ...(postTokens === undefined ? {} : { post_tokens: postTokens }),
+            },
+            uuid: "00000000-0000-4000-8000-000000000682",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+          usageSnapshotFrame("msg_native", "00000000-0000-4000-8000-000000000684", startUsage),
+          usageStreamFrame({
+            type: "message_delta",
+            delta: { stop_reason: "end_turn", stop_sequence: null },
+            usage: { input_tokens: null, output_tokens: 60 },
+          }),
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000683", result: "Done." }),
+        ];
+        for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
+        const terminal = yield* Queue.take(harness.terminalReceipts);
+        assert.equal(terminal.status, "completed");
+        assert.deepEqual(reportedContextTokens(harness.events), [
+          1_211,
+          1_230,
+          1_075,
+          postTokens ?? 1_075,
+        ]);
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
+              ? [event.providerTurn.tokenUsage.breakdown]
+              : [],
+          ),
+          [undefined, undefined, undefined, []],
+        );
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
+              ? [event.providerTurn.tokenUsage.autoCompactThreshold]
+              : [],
+          ),
+          [117_000, 117_000, 117_000, 117_000],
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect.each([
@@ -13567,6 +13792,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              getContextUsage: contextUsageUnsupported,
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: Queue.shutdown(sdkMessages),
@@ -13793,6 +14019,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
               reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
               listPermissionRules: Effect.die("unexpected permission rules read"),
+              getContextUsage: contextUsageUnsupported,
               stopTask: () => Effect.void,
               interrupt: Effect.void,
               close: options?.holdStreamOnClose === true ? Effect.void : Queue.shutdown(queue),
@@ -15783,6 +16010,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                getContextUsage: contextUsageUnsupported,
                 interrupt: Effect.void,
                 close:
                   closeSignal === undefined
@@ -17974,6 +18202,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
                 reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
                 listPermissionRules: Effect.die("unexpected permission rules read"),
+                getContextUsage: contextUsageUnsupported,
                 stopTask: () => Effect.void,
                 interrupt: Effect.void,
                 close: Queue.shutdown(sdkMessages),
@@ -19291,6 +19520,72 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             }
           }),
         ),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  // Claude throttles full workflow snapshots; between them it sends only tool-count deltas.
+  it.effect("shows a running workflow member's new transcript lines without another snapshot", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWorkflowHarness;
+      const transcriptPath = NodePath.join(harness.transcriptDir, "agent-a1.jsonl");
+      NodeFS.writeFileSync(transcriptPath, memberTranscript);
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-workflow-live-delta"),
+          text: "Run the alpha workflow.",
+          attachments: [],
+        }),
+      );
+      yield* launchWorkflow({ harness, snapshotUuid: "00000000-0000-4000-8000-000000001370" });
+      const threadId = workflowMemberEvents(harness.events, 1)[0]?.subagent.childThreadId;
+      const itemsBefore = memberThreadItems(harness.events, threadId).length;
+
+      NodeFS.appendFileSync(
+        transcriptPath,
+        memberAssistantLine("line-cat", "msg_a1_cat", [
+          {
+            type: "tool_use",
+            id: "toolu_a1_cat",
+            name: "Bash",
+            input: { command: "cat README.md" },
+          },
+        ]) + memberToolResultLine("line-cat-result", "toolu_a1_cat", "hello"),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "task_progress",
+          task_id: WORKFLOW_TASK_ID,
+          tool_use_id: WORKFLOW_TOOL_USE_ID,
+          description: "probe",
+          usage: { total_tokens: 0, tool_uses: 2, duration_ms: 1_000 },
+          last_tool_name: "probe",
+          workflow_agent_tool_calls: [{ index: 1, toolCalls: 2 }],
+          uuid: "00000000-0000-4000-8000-000000001371",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* TestClock.adjust("10 seconds");
+      yield* harness.until(
+        () => memberThreadItems(harness.events, threadId).length >= itemsBefore + 2,
+      );
+
+      assert.deepEqual(
+        memberThreadItems(harness.events, threadId).slice(itemsBefore).map(describeItem),
+        ["command running: ", "command completed: hello"],
       );
     }).pipe(
       Effect.provide(

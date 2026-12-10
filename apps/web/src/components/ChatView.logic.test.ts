@@ -14,6 +14,7 @@ import {
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
   deriveThreadPendingBackgroundTasks,
+  deriveTimelineWorking,
   snapshotComposerSend,
   resolveProactiveSubagentsOfferRevision,
 } from "./ChatView.logic";
@@ -61,8 +62,10 @@ import {
   createLocalDispatchSnapshot,
   deriveLockedProvider,
   hasServerAcknowledgedLocalDispatch,
+  shouldShowComposerTasks,
   waitForRevertedMessage,
 } from "./ChatView.logic";
+import { derivePhase } from "../session-logic";
 
 const environmentId = EnvironmentId.make("environment-local");
 const projectId = ProjectId.make("project-1");
@@ -171,6 +174,15 @@ describe("hasServerAcknowledgedLocalDispatch", () => {
         threadError: null,
       }),
     ).toBe(acknowledged);
+
+    expect(
+      deriveTimelineWorking({
+        phase: derivePhase({ ...readySession, status }),
+        isSendBusy: !acknowledged,
+        isCompacting: false,
+        runlessWorkStartedAt: null,
+      }),
+    ).toBe(true);
   });
 
   it("waits for the matching running turn before acknowledging", () => {
@@ -987,6 +999,18 @@ describe("resolveThreadErrorBanner", () => {
     },
   ])("$name", ({ input, expected }) => {
     expect(resolveThreadErrorBanner(input)).toEqual(expected);
+  });
+});
+
+describe("shouldShowComposerTasks", () => {
+  it("hides a settled run's finished plan while the next send is pending", () => {
+    expect(
+      shouldShowComposerTasks({
+        steps: [{ status: "completed" }],
+        planRunSettled: true,
+        isSendBusy: true,
+      }),
+    ).toBe(false);
   });
 });
 

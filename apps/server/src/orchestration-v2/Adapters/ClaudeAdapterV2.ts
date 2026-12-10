@@ -67,6 +67,7 @@ import {
   type SpawnOptions as ClaudeSpawnOptions,
   type SpawnedProcess as ClaudeSpawnedProcess,
   type SDKAssistantMessage,
+  type SDKControlGetContextUsageResponse,
   type SDKAPIRetryMessage,
   type SDKMessage,
   type SDKRateLimitInfo,
@@ -105,6 +106,8 @@ import {
 import {
   type AgentFeedbackMode,
   type ChatAttachment,
+  type ContextBreakdown,
+  type ContextBreakdownKind,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
   TrimmedNonEmptyString,
@@ -371,6 +374,51 @@ function claudeProviderTurnTokenUsage(
 }
 
 type ClaudeMessageUsage = Parameters<typeof claudeProviderTurnTokenUsage>[0];
+
+const CLAUDE_CONTEXT_CATEGORY_KINDS: Partial<
+  Record<
+    NonNullable<SDKControlGetContextUsageResponse["categories"][number]["id"]>,
+    ContextBreakdownKind
+  >
+> = {
+  system_prompt: "system_prompt",
+  system_tools: "system_tools",
+  mcp_tools: "mcp_tools",
+  memory_files: "memory_files",
+  skills: "skills",
+  custom_agents: "custom_agents",
+  messages: "messages",
+};
+
+/** The in-window rows of Claude's `/context`; a CLI that predates category ids reports none. */
+function claudeContextBreakdown(
+  usage: SDKControlGetContextUsageResponse,
+): ContextBreakdown | undefined {
+  if (!usage.categories.some((category) => category.id !== undefined)) return undefined;
+  const tokens = new Map<ContextBreakdownKind, number>();
+  const add = (kind: ContextBreakdownKind, count: number) =>
+    tokens.set(kind, (tokens.get(kind) ?? 0) + count);
+  for (const category of usage.categories) {
+    if (category.kind !== "used") continue;
+    const kind = category.id === undefined ? undefined : CLAUDE_CONTEXT_CATEGORY_KINDS[category.id];
+    add(kind ?? "other", Math.max(0, Math.round(category.tokens)));
+  }
+  const t3Tools = Math.min(
+    tokens.get("mcp_tools") ?? 0,
+    Math.round(
+      usage.mcpTools
+        .filter((tool) => tool.serverName === "t3-code" && tool.isLoaded !== false)
+        .reduce((sum, tool) => sum + tool.tokens, 0),
+    ),
+  );
+  if (t3Tools > 0) {
+    add("mcp_tools", -t3Tools);
+    add("t3_tools", t3Tools);
+  }
+  return Array.from(tokens, ([kind, count]) => ({ kind, tokens: count })).filter(
+    (category) => category.tokens > 0,
+  );
+}
 
 // message_delta usage is per-message cumulative; null or absent fields retain message_start values and zeros replace them.
 function mergeClaudeStreamUsage(
@@ -884,6 +932,10 @@ export interface ClaudeAgentSdkQuerySession {
   ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
   readonly mcpServerStatus: Effect.Effect<
     ReadonlyArray<ClaudeMcpServerStatus>,
+    ClaudeAgentSdkQueryRunnerError
+  >;
+  readonly getContextUsage: Effect.Effect<
+    SDKControlGetContextUsageResponse,
     ClaudeAgentSdkQueryRunnerError
   >;
   readonly readMcpResource: (input: {
@@ -2289,6 +2341,10 @@ export const layerQueryRunner: Layer.Layer<
         mcpServerStatus: Effect.tryPromise({
           try: () => queryRuntime.mcpServerStatus(),
           catch: (cause) => queryRunnerError(cause, "mcpServerStatus"),
+        }),
+        getContextUsage: Effect.tryPromise({
+          try: () => queryRuntime.getContextUsage({ detail: "summary" }),
+          catch: (cause) => queryRunnerError(cause, "getContextUsage"),
         }),
         readMcpResource: ({ server, uri }) =>
           Effect.tryPromise({
@@ -7620,6 +7676,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           context: ActiveClaudeTurnContext,
           usage: ClaudeMessageUsage | number,
           requestStarted = false,
+          breakdown?: ContextBreakdown,
         ) {
           const now = yield* DateTime.now;
           // Only message_start marks the request start; an assistant snapshot
@@ -7663,7 +7720,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               status: "running",
               startedAt: context.startedAt,
               completedAt: null,
-              tokenUsage,
+              tokenUsage: breakdown === undefined ? tokenUsage : { ...tokenUsage, breakdown },
               ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
             },
           });
@@ -8812,6 +8869,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const projectClaudeWorkflowMembers = Effect.fnUntraced(function* (input: {
           readonly coordinator: ActiveClaudeSubagent;
           readonly workflow: OrchestrationV2SubagentWorkflow;
+          readonly runningMembersOnly?: boolean;
         }) {
           const parentThread = input.coordinator.childThread;
           const taskId = input.coordinator.task.nativeTaskRef?.nativeId;
@@ -8840,6 +8898,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     ? "cancelled"
                     : member.state;
             const settled = status !== "pending" && status !== "running";
+            if (input.runningMembersOnly === true && status !== "running") continue;
             const prompt = member.prompt ?? member.label;
             const model = member.model ?? parentThread.modelSelection.model;
             const attempt = member.attempt ?? previous?.attempt ?? 1;
@@ -9168,6 +9227,38 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               subagent: input.coordinator.task,
             });
           }
+        });
+
+        // Claude throttles full workflow snapshots, so follow running members' transcripts between them.
+        const followingWorkflowMemberTranscripts = new Set<string>();
+        const followWorkflowMemberTranscripts = Effect.fnUntraced(function* (taskId: string) {
+          if (followingWorkflowMemberTranscripts.has(taskId)) return;
+          followingWorkflowMemberTranscripts.add(taskId);
+          yield* Effect.gen(function* () {
+            while (true) {
+              yield* Effect.sleep(CLAUDE_SUBAGENT_TRANSCRIPT_POLL);
+              const running = yield* sdkMessageLock.withPermits(1)(
+                Effect.gen(function* () {
+                  const coordinator = (yield* Ref.get(sessionSubagentsByTaskId)).get(taskId);
+                  if (
+                    coordinator?.task.workflow === undefined ||
+                    coordinator.task.status !== "running"
+                  )
+                    return false;
+                  yield* projectClaudeWorkflowMembers({
+                    coordinator,
+                    workflow: coordinator.task.workflow,
+                    runningMembersOnly: true,
+                  });
+                  return true;
+                }),
+              );
+              if (!running) return;
+            }
+          }).pipe(
+            Effect.ensuring(Effect.sync(() => followingWorkflowMemberTranscripts.delete(taskId))),
+            Effect.forkIn(sessionScope),
+          );
         });
 
         const confirmedSubagentOutcome = (task: OrchestrationV2Subagent | undefined) => {
@@ -9646,6 +9737,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               workflow: workflowWithThreads,
             });
             if ((yield* Ref.get(sessionSubagentsByTaskId)).get(input.taskId) !== subagent) return;
+            if (task.status === "running") yield* followWorkflowMemberTranscripts(input.taskId);
           }
           yield* emitProviderEvent({
             type: "turn_item.updated",
@@ -12885,6 +12977,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             deliveredAppContext.set(context.nativeThreadId, new Map());
             context.appContextOffered = undefined;
+            const previousUsage = context.streamUsage?.usage;
             if (context.streamUsage !== null) context.streamUsage.usage = null;
             const postTokens = message.compact_metadata.post_tokens;
             const afterTokenCount =
@@ -12892,7 +12985,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ? Math.round(postTokens)
                 : undefined;
             context.compactionTokens = afterTokenCount;
-            if (afterTokenCount !== undefined) yield* emitContextUsage(context, afterTokenCount);
+            // An empty split invalidates the pre-compaction categories until the next summary.
+            const compactedUsage =
+              afterTokenCount ?? previousUsage ?? message.compact_metadata.pre_tokens;
+            if (compactedUsage != null) {
+              yield* emitContextUsage(context, compactedUsage, false, []);
+            }
             yield* emitProviderEvent({
               type: "turn_item.updated",
               driver: CLAUDE_PROVIDER,
@@ -13712,12 +13810,36 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           if (message.type === "result") {
+            const wasInterrupted = (yield* Ref.get(interruptedTurns)).has(context.providerTurnId);
+            const wasSteeredBeforeResult = (yield* Ref.get(steeredTurns)).has(
+              context.providerTurnId,
+            );
+            const continuesSteer =
+              (!wasInterrupted &&
+                wasSteeredBeforeResult &&
+                isClaudeActiveSteeringAbortResult(message)) ||
+              (context.pendingSteers.size > 0 && claudeEchoedPromptUuids(message).length > 0);
+            if (!continuesSteer) {
+              // Close steer admission before awaiting turn-end metadata so a late steer cannot join a finished turn.
+              context.steersClosed = true;
+            }
             if (context === (yield* Ref.get(activeTurn))) {
               yield* announceMcpSignIns(liveQuery, context);
             }
             const contextUsage = context.streamUsage?.usage ?? context.compactionTokens;
-            if (resultsReportingNewContextWindow.has(message) && contextUsage !== undefined) {
-              yield* emitContextUsage(context, contextUsage);
+            if (contextUsage !== undefined) {
+              // "summary" answers from Claude's local state without a token-count API call.
+              const breakdown = yield* input.query.getContextUsage.pipe(
+                Effect.map(claudeContextBreakdown),
+                Effect.timeout("2 seconds"),
+                Effect.tapError((cause) =>
+                  Effect.logDebug("orchestration-v2.claude-context-usage-unavailable", { cause }),
+                ),
+                Effect.orElseSucceed(() => undefined),
+              );
+              if (breakdown !== undefined || resultsReportingNewContextWindow.has(message)) {
+                yield* emitContextUsage(context, contextUsage, false, breakdown);
+              }
             }
             const completedAt = yield* DateTime.now;
             const interrupted = (yield* Ref.get(interruptedTurns)).has(context.providerTurnId);

@@ -76,7 +76,10 @@ export function followPreviewSessions(
   state: ThreadPreviewState,
   previous?: ThreadPreviewState,
 ): void {
-  if (readEnvironmentSupportsServerBrowser(threadRef.environmentId) && !state.listLoaded) return;
+  if (!state.listLoaded) {
+    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(threadRef.environmentId);
+    if (!config || config.environment.capabilities.serverBrowser) return;
+  }
   const sessions = Object.values(state.sessions);
   // A closed popup returns to the tab that opened it, while that tab is still open.
   const openerTabIds = new Map<string, string>();
@@ -84,25 +87,26 @@ export function followPreviewSessions(
     if (closed.openerTabId && !state.sessions[closed.tabId] && state.sessions[closed.openerTabId])
       openerTabIds.set(closed.tabId, closed.openerTabId);
   }
-  const panelSurface = selectActiveRightPanelSurface(
-    useRightPanelStore.getState().byThreadKey,
-    threadRef,
-  );
+  const panel = useRightPanelStore.getState();
+  const panelSurface = selectActiveRightPanelSurface(panel.byThreadKey, threadRef);
   const panelTabId = panelSurface?.kind === "preview" ? panelSurface.resourceId : null;
-  useRightPanelStore.getState().reconcileBrowserSurfaces(
-    threadRef,
-    sessions.map((session) => session.tabId),
-    new Set(
-      sessions
-        .filter(
-          (session) =>
-            (session.runtime === "server" && session.reveal === false) ||
-            state.closingTabIds.has(session.tabId),
-        )
-        .map((session) => session.tabId),
-    ),
-    openerTabIds,
-  );
+  if ((panel.reopeningBrowserByThreadKey[scopedThreadKey(threadRef)] ?? 0) === 0) {
+    panel.reconcileBrowserSurfaces(
+      threadRef,
+      sessions.map((session) => session.tabId),
+      new Set(
+        sessions
+          .filter(
+            (session) =>
+              (session.runtime === "server" && session.reveal === false) ||
+              state.closingTabIds.has(session.tabId),
+          )
+          .map((session) => session.tabId),
+      ),
+      state.serverEpoch,
+      openerTabIds,
+    );
+  }
   const panelOpenerTabId = panelTabId ? openerTabIds.get(panelTabId) : undefined;
   if (panelOpenerTabId) setActivePreviewTab(threadRef, panelOpenerTabId);
   const miniPlayer = usePreviewMiniPlayerStore.getState();
@@ -150,6 +154,7 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
     if (
       before.sessions !== next.sessions ||
       before.listLoaded !== next.listLoaded ||
+      before.serverEpoch !== next.serverEpoch ||
       before.closingTabIds !== next.closingTabIds
     ) {
       followPreviewSessions(threadRef, next, before);
@@ -475,6 +480,21 @@ export function startAgentOpenedPreviews(): () => void {
       if (!followed.has(threadKey)) followed.set(threadKey, followThread(threadKey, threadRef));
     }
   };
+  const stopReopening = useRightPanelStore.subscribe((next, previous) => {
+    if (next.reopeningBrowserByThreadKey === previous.reopeningBrowserByThreadKey) return;
+    for (const [key, count] of Object.entries(previous.reopeningBrowserByThreadKey)) {
+      if (count > 0 && !next.reopeningBrowserByThreadKey[key]) {
+        const ref = appAtomRegistry.get(previewThreadRefsAtom).get(key);
+        if (ref) followPreviewSessions(ref, appAtomRegistry.get(previewStateAtom(key)));
+      }
+    }
+  });
+  const stopConfigs = appAtomRegistry.subscribe(environmentServerConfigsAtom, () => {
+    for (const [key, ref] of appAtomRegistry.get(previewThreadRefsAtom)) {
+      const state = appAtomRegistry.get(previewStateAtom(key));
+      if (!state.listLoaded) followPreviewSessions(ref, state);
+    }
+  });
   const stopIndex = appAtomRegistry.subscribe(previewThreadRefsAtom, followNewThreads, {
     immediate: true,
   });
@@ -486,6 +506,8 @@ export function startAgentOpenedPreviews(): () => void {
   });
   return () => {
     stopIndex();
+    stopReopening();
+    stopConfigs();
     stopDeviceWatches();
     for (const stop of followed.values()) stop();
   };

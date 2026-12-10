@@ -1,3 +1,4 @@
+import { cn } from "~/lib/utils";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -24,6 +25,7 @@ import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
+import { ClientSettingsRecoveryGate } from "../components/ClientSettingsRecoveryGate";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
@@ -54,6 +56,7 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { useUiStateStore } from "../uiStateStore";
+import { wasLayoutSavedBeforeLoad } from "../layout/layoutStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
@@ -231,7 +234,7 @@ function RootRouteBranch() {
   );
 
   return (
-    <>
+    <ClientSettingsRecoveryGate>
       <ChatGptWelcomeCoordinator />
       {/* Outside the Welcome/app branch: leaving Welcome remounts that subtree, which would drop
           an activation in flight, such as the one that opens a project from Welcome. */}
@@ -257,7 +260,7 @@ function RootRouteBranch() {
       )}
       {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
       <ThemeEditorHost />
-    </>
+    </ClientSettingsRecoveryGate>
   );
 }
 
@@ -285,22 +288,22 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         >
           <T>Try again</T>
         </Button>
-        <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+        <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
           <T>Reload app</T>
         </Button>
         {restoreBundledFrontend ? (
-          <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
+          <Button size="sm" variant="secondary" onClick={() => void restoreBundledFrontend()}>
             <T>Use bundled frontend</T>
           </Button>
         ) : null}
         <CopyErrorButton report={report} />
       </div>
 
-      <div className="mt-5 overflow-hidden rounded-lg border border-border/70 bg-background/55">
+      <div className="mt-5 overflow-hidden rounded-card border border-transparent surface-card">
         <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground">
           <T>Error report</T>
         </p>
-        <pre className="max-h-64 overflow-auto border-t border-border/70 bg-background/80 px-3 py-2 text-xs whitespace-pre-wrap text-foreground/85">
+        <pre className="max-h-64 overflow-auto border-t border-border/70 bg-well px-3 py-2 text-xs whitespace-pre-wrap text-foreground">
           {report}
         </pre>
       </div>
@@ -319,8 +322,12 @@ function CopyErrorButton({ report }: { report: string }) {
   const gt = useGT();
 
   return (
-    <Button size="sm" variant="outline" onClick={() => copyToClipboard(report)}>
-      {isCopied ? <CheckIcon className="text-success" /> : <CopyIcon />}
+    <Button size="sm" variant="secondary" onClick={() => copyToClipboard(report)}>
+      {isCopied ? (
+        <CheckIcon className={cn(isCopied && "text-success")} />
+      ) : (
+        <CopyIcon className={cn(isCopied && "text-success")} />
+      )}
       {isCopied ? gt`Copied` : gt`Copy error`}
     </Button>
   );
@@ -410,7 +417,9 @@ function EventRouter({
         );
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
-      if (readPathname() !== "/") {
+      // A first run opens the starter thread; after that the saved layout
+      // decides, so a user who closed everything sees the launcher.
+      if (readPathname() !== "/" || wasLayoutSavedBeforeLoad()) {
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {

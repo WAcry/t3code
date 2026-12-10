@@ -1,5 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -67,6 +68,18 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/projects"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentProjects: {
+      ...actual.environmentProjects,
+      get projectsAtom() {
+        return projectsAtom as never;
+      },
+    },
+  };
+});
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -76,6 +89,8 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
   getClientSettings: (() => ({
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
+    sidebarProjectGroupingMode: "repository",
+    sidebarProjectGroupingOverrides: {},
   })) as never,
 }));
 vi.mock(import("../threadNotifications"), async (original) => ({
@@ -85,6 +100,9 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { createLayoutState, findLayoutTab } from "../layout/layoutModel";
+import { useLayoutStore } from "../layout/layoutStore";
+import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
@@ -92,6 +110,19 @@ const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
+const projectsAtom = Atom.make(
+  ["project", "other"].map((id) => ({
+    id,
+    environmentId: "one",
+    title: id,
+    workspaceRoot: `/repo/${id}`,
+    repositoryIdentity: null,
+    defaultModelSelection: null,
+    createdAt: "2026-09-13T07:00:00.000Z",
+    updatedAt: "2026-09-13T07:00:00.000Z",
+    scripts: [],
+  })),
+);
 state.shells = { set: (id, value) => registry.set(shellAtom(id), value) };
 
 class TestNotification extends EventTarget {
@@ -200,6 +231,8 @@ function setup() {
   state.mode = "notifications";
   state.inApp = false;
   state.settingsListeners.clear();
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+  stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   state.shells.set("one", shell());
   state.shells.set("two", shell());
@@ -390,6 +423,62 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   },
 );
 
+it("suppresses approval toasts for an on-screen sibling pane, but shows them when scrolled offscreen", async () => {
+  await using app = setup();
+  const previousLayout = useLayoutStore.getState().layout;
+  const previousScrolledOff = useLayoutStore.getState().scrolledOffTabIds;
+  using _restoreLayout = {
+    [Symbol.dispose]: () =>
+      useLayoutStore.setState({
+        layout: previousLayout,
+        scrolledOffTabIds: previousScrolledOff,
+      }),
+  };
+
+  state.inApp = true;
+  focused = true;
+  const envOne = EnvironmentId.make("one");
+  const chatA = {
+    kind: "chat" as const,
+    target: { kind: "server" as const, threadRef: scopeThreadRef(envOne, ThreadId.make("chat-a")) },
+  };
+  const chatB = {
+    kind: "chat" as const,
+    target: { kind: "server" as const, threadRef: scopeThreadRef(envOne, ThreadId.make("chat-b")) },
+  };
+  useLayoutStore.setState({ layout: createLayoutState(), scrolledOffTabIds: new Set() });
+  useLayoutStore.getState().openTab(chatA, { placement: "active-pane", position: "end" });
+  useLayoutStore.getState().openTab(chatB, { placement: "new-column", position: "end" });
+  const chatATab = findLayoutTab(useLayoutStore.getState().layout, (tab) => tab.content === chatA)!;
+  const chatBTab = findLayoutTab(useLayoutStore.getState().layout, (tab) => tab.content === chatB)!;
+  useLayoutStore.getState().focusTab(chatATab.tab.id);
+  app.openThread("one", "chat-a");
+
+  state.shells.set("one", shell({ id: "chat-a" }, { id: "chat-b" }));
+  app.start();
+
+  // On-screen sibling pane suppresses the in-app approval toast.
+  state.shells.set(
+    "one",
+    shell(
+      { id: "chat-a" },
+      { id: "chat-b", hasPendingApprovals: true, pendingRequestId: "req-onscreen" },
+    ),
+  );
+  expect(state.toast).not.toHaveBeenCalled();
+
+  // Once chat B scrolls offscreen, a new approval shows an in-app toast.
+  useLayoutStore.getState().setScrolledOffTabIds(new Set([chatBTab.tab.id]));
+  state.shells.set(
+    "one",
+    shell(
+      { id: "chat-a" },
+      { id: "chat-b", hasPendingApprovals: true, pendingRequestId: "req-offscreen" },
+    ),
+  );
+  expect(state.toast).toHaveBeenCalledTimes(1);
+});
+
 it("closes a completion notification once the thread is read on another client", async () => {
   await using app = setup();
   app.start();
@@ -435,4 +524,44 @@ it("gives each Windows notification for a thread its own tag and closes the prev
     to: "/$environmentId/$threadId",
     params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
   });
+});
+
+it("follows this tab's project filter without replaying suppressed alerts", async () => {
+  await using app = setup();
+  app.start();
+  const completed = (turnId: string, completedAt: string) =>
+    shell({ latestTurn: { turnId, state: "completed", completedAt } });
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+
+  useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
+  state.shells.set("one", completed("turn", "2026-09-13T07:00:01.000Z"));
+  expect(titles()).toEqual([]);
+  expect(state.sound).not.toHaveBeenCalled();
+
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+  expect(titles()).toEqual([]);
+
+  state.shells.set(
+    "one",
+    shell({ latestTurn: { turnId: "next", state: "running", completedAt: null } }),
+  );
+  state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
+  expect(titles()).toEqual(["Thread completed"]);
+
+  useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
+  expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("notifies like the sidebar when the filtered project has not loaded", async () => {
+  await using app = setup();
+  useUiStateStore.setState({ sidebarProjectScopeKeys: ["offline:/repo/elsewhere"] });
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 });
