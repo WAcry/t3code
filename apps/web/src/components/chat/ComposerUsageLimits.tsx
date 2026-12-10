@@ -17,7 +17,7 @@ import {
   tightestSessionLimit,
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn, formatRunsOutIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, plural, part as gtPart } from "gt-react";
 import { GaugeIcon, InfoIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -30,6 +30,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { LimitWindows, ResetCredits } from "../usage/UsageLimits";
+import { InlineCodeText } from "../InlineCodeText";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { Badge } from "../ui/badge";
@@ -56,9 +57,9 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
         <RedactedSensitiveText
           key={label}
           value={label}
-          ariaLabel={gt("Toggle account label visibility")}
-          revealTooltip={gt("Click to reveal account")}
-          hideTooltip={gt("Click to hide account")}
+          ariaLabel={gt`Toggle account label visibility`}
+          revealTooltip={gt`Click to reveal account`}
+          hideTooltip={gt`Click to hide account`}
           className="max-w-full wrap-anywhere font-sans text-meta"
         />
       ) : (
@@ -89,11 +90,7 @@ function formatLimitSummary(
   resolve: MessageResolver,
 ): string {
   return resolve(
-    msg("{provider} at {percent}% of the {window} window", {
-      provider: providerName(driver),
-      percent: 100 - remainingPercent(window),
-      window: window.label.toLowerCase(),
-    }),
+    msg`${{ provider: providerName(driver) }} at ${{ percent: 100 - remainingPercent(window) }}% of the ${{ window: window.label.toLowerCase() }} window`,
   );
 }
 
@@ -131,9 +128,13 @@ export function usageLimitsBannerItem(
     <AccountSummary account={single} />
   ) : (
     resolve(
-      msg("{count, plural, one {{count} account} other {{count} accounts}}", {
-        count: report.accounts.length,
-      }),
+      msg`${plural(
+        { count: report.accounts.length },
+        {
+          one: gtPart`${{ count: report.accounts.length }} account`,
+          other: gtPart`${{ count: report.accounts.length }} accounts`,
+        },
+      )}`,
     )
   );
   return {
@@ -172,14 +173,14 @@ export function modelFallbackBannerItem(
     id: "fallback-model",
     variant: "info",
     icon: <GaugeIcon />,
-    title: resolve(msg("Using {model}", { model: fallbackModelName })),
+    title: resolve(msg`Using ${{ model: fallbackModelName }}`),
     description: (
       <span className="inline-flex flex-col">
-        <span>{resolve(msg("{provider} is out of usage", { provider: defaultProviderName }))}</span>
+        <span>{resolve(msg`${{ provider: defaultProviderName }} is out of usage`)}</span>
         {resetsAt ? (
           <span>
             {resolve(
-              msg("Resets {time}", {
+              msg`Resets ${{
                 time: formatUpcomingTimestamp(
                   resetsAt,
                   timestampFormat,
@@ -187,7 +188,7 @@ export function modelFallbackBannerItem(
                   undefined,
                   resolve,
                 ),
-              }),
+              }}`,
             )}
           </span>
         ) : null}
@@ -195,7 +196,7 @@ export function modelFallbackBannerItem(
     ),
     actions: (
       <Button size="xs" variant="ghost-muted" onClick={onUseDefault}>
-        {resolve(msg("Use {model}", { model: defaultModelName }))}
+        {resolve(msg`Use ${{ model: defaultModelName }}`)}
       </Button>
     ),
     dismissLabel: resolve(msg("Dismiss fallback model notice")),
@@ -240,13 +241,13 @@ function UsageLimitsAccounts({
           <section
             key={String(unavailable)}
             className="flex min-w-0 flex-col gap-3"
-            aria-label={unavailable ? gt("Connections") : gt("Reported usage")}
+            aria-label={unavailable ? gt`Connections` : gt`Reported usage`}
           >
             {report.accounts.some(
               (account) => account.limits.unavailable?.reason === "unsupported",
             ) ? (
               <Text variant="meta" tone="dim">
-                {unavailable ? gt("Connections") : gt("Reported usage")}
+                {unavailable ? gt`Connections` : gt`Reported usage`}
               </Text>
             ) : null}
             {accounts.map((account) => {
@@ -255,7 +256,7 @@ function UsageLimitsAccounts({
                 (account.instanceId ? { instanceId: account.instanceId } : undefined);
               const notice =
                 account.limits.unavailable?.reason === "unsupported"
-                  ? gt("Usage unavailable for this API connection")
+                  ? gt`Usage unavailable for this API connection`
                   : limitsNotice(account.limits, messages);
               const externalUsage = account.limits.externalUsage;
               return (
@@ -269,7 +270,7 @@ function UsageLimitsAccounts({
                             <Button
                               size="icon-xs"
                               variant="ghost-muted"
-                              aria-label={gt("Account source and ID")}
+                              aria-label={gt`Account source and ID`}
                             />
                           }
                         >
@@ -294,7 +295,7 @@ function UsageLimitsAccounts({
                   </div>
                   {notice ? (
                     <Text variant="meta" tone="muted">
-                      {notice}
+                      <InlineCodeText text={notice} />
                     </Text>
                   ) : (
                     <LimitWindows
@@ -331,7 +332,7 @@ function UsageLimitsAccounts({
       })}
       {report.notices.map((notice) => (
         <span key={notice} className="text-meta text-muted-foreground">
-          {notice}
+          <InlineCodeText text={notice} />
         </span>
       ))}
     </>
@@ -515,29 +516,80 @@ export function isLowLimitDismissed(
 }
 
 /** Ticks once a minute; the rest of the composer does not re-render with it. */
-function LowLimitTiming({ window }: { readonly window: ServerProviderUsageWindow }) {
+function LowLimitTiming({
+  window,
+  limits,
+}: {
+  readonly window: ServerProviderUsageWindow;
+  readonly limits: LimitsSource | null;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const minute = useNowMinute();
   const now = Date.parse(`${minute}:00.000Z`);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const remaining = remainingPercent(window);
+  const label = <span className="tabular-nums">{gt`${{ percent: remaining }}% left`}</span>;
+  const tooltipBody = (
+    <div className="flex flex-col gap-1">
+      <Text variant="meta">{gt`${{ window: window.label }} window`}</Text>
+      {[formatResetsIn(window, now, messages), formatRunsOutIn(window, now, messages)]
+        .filter((part) => part !== null)
+        .map((part) => (
+          <Text key={part} variant="meta">
+            {part}
+          </Text>
+        ))}
+    </div>
+  );
+  if (!limits) {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<Badge size="lg" variant="warning" tabIndex={0} />}>
+          {label}
+        </TooltipTrigger>
+        <TooltipPopup>{tooltipBody}</TooltipPopup>
+      </Tooltip>
+    );
+  }
   return (
-    <Tooltip>
-      <TooltipTrigger render={<Badge size="lg" variant="warning" tabIndex={0} />}>
-        {gt("{percent}% left", { percent: remainingPercent(window) })}
-      </TooltipTrigger>
-      <TooltipPopup>
-        <div className="flex flex-col gap-1">
-          <Text variant="meta">{gt("{window} window", { window: window.label })}</Text>
-          {[formatResetsIn(window, now, messages), formatRunsOutIn(window, now, messages)]
-            .filter((part) => part !== null)
-            .map((part) => (
-              <Text key={part} variant="meta">
-                {part}
-              </Text>
-            ))}
-        </div>
-      </TooltipPopup>
-    </Tooltip>
+    <Popover>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Badge
+                  size="lg"
+                  variant="warning"
+                  render={
+                    <button
+                      type="button"
+                      data-badge-trigger=""
+                      aria-label={gt`${{ percent: remaining }}% left, show usage limits`}
+                    />
+                  }
+                />
+              }
+            />
+          }
+        >
+          {label}
+        </TooltipTrigger>
+        <TooltipPopup>{tooltipBody}</TooltipPopup>
+      </Tooltip>
+      <PopoverPopup
+        ref={popupRef}
+        initialFocus={popupRef}
+        aria-label={gt`Usage limits`}
+        side="top"
+        align="start"
+        padding="compact"
+        className="w-[min(32rem,calc(100vw-2rem))]"
+      >
+        <LimitsPopoverReport source={limits} />
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -546,29 +598,6 @@ export interface LimitsSource {
   readonly instanceId: ProviderInstanceId;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
-}
-
-function LimitsPopover({ source }: { readonly source: LimitsSource }) {
-  const gt = useGT();
-  const popupRef = useRef<HTMLDivElement>(null);
-  return (
-    <Popover>
-      <PopoverTrigger render={<Button size="xs" variant="ghost-muted" />}>
-        {gt("Limits", { $context: "button that opens usage limits" })}
-      </PopoverTrigger>
-      <PopoverPopup
-        ref={popupRef}
-        initialFocus={popupRef}
-        aria-label={gt("Usage limits")}
-        side="top"
-        align="end"
-        padding="compact"
-        className="w-[min(32rem,calc(100vw-2rem))]"
-      >
-        <LimitsPopoverReport source={source} />
-      </PopoverPopup>
-    </Popover>
-  );
 }
 
 function LimitsPopoverReport({ source }: { readonly source: LimitsSource }) {
@@ -611,32 +640,36 @@ export function lowLimitBannerItem({
   readonly onDismissed: (dismissals: LowLimitDismissals) => void;
   readonly resolve?: MessageResolver;
 }): ComposerBannerStackItem {
+  const provider = providerName(signal.driver);
+  const switchFullLabel = switchTarget
+    ? resolve(
+        msg`Switch to ${{ provider: providerName(switchTarget.driver, switchTarget.displayName) }}`,
+      )
+    : null;
   return {
     id: `low-limit:${signal.key}`,
     variant: "warning",
     icon: <GaugeIcon />,
     title: (
-      <span className="inline-flex items-center gap-2">
-        <Text variant="meta">
-          {resolve(msg("{provider} usage low", { provider: providerName(signal.driver) }))}
-        </Text>
-        <LowLimitTiming window={signal.window} />
+      <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+        <span className="min-w-0 truncate">{resolve(msg`${{ provider }} usage low`)}</span>
+        <LowLimitTiming window={signal.window} limits={limits} />
       </span>
     ),
-    actions: (
-      <>
-        {limits ? <LimitsPopover source={limits} /> : null}
-        {switchTarget ? (
-          <Button size="xs" variant="ghost-muted" onClick={() => onSwitch(switchTarget)}>
-            {resolve(
-              msg("Switch to {provider}", {
-                provider: providerName(switchTarget.driver, switchTarget.displayName),
-              }),
-            )}
-          </Button>
-        ) : null}
-      </>
-    ),
+    actions:
+      switchTarget && switchFullLabel ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-label={switchFullLabel}
+          onClick={() => onSwitch(switchTarget)}
+        >
+          <span className="@max-[500px]:hidden">{switchFullLabel}</span>
+          <span className="hidden @max-[500px]:inline">
+            {resolve(msg({ context: "compact button that switches to another provider" })`Switch`)}
+          </span>
+        </Button>
+      ) : undefined,
     dismissLabel: resolve(msg("Dismiss low usage notice")),
     onDismiss: () => {
       sessionLowLimitDismissals = new Map(sessionLowLimitDismissals).set(

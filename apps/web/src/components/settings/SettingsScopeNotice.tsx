@@ -4,6 +4,7 @@ import { useGT } from "gt-react";
 import { ChevronRightIcon, LayersIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { cn } from "~/lib/utils";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -15,6 +16,7 @@ import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import type { SettingsScopeSearch } from "./settingsScope";
 import {
+  countProjectDisplayNames,
   projectScopeMenuGroups,
   selectProjectAxis,
   settingsScopeEnvironmentAddress,
@@ -62,7 +64,9 @@ export function SettingsScopeNotice({
     target === "checkout"
       ? groups.filter((group) => !search.project || group.projectKey === search.project)
       : [null];
-  const projectGroups = projectScopeMenuGroups(groups, search);
+  const projectGroups = target === "project" ? projectScopeMenuGroups(groups, search) : [];
+  const projectNameCounts =
+    target === "project" ? countProjectDisplayNames(projectGroups) : undefined;
   const renderChoices = (group: SidebarProjectSnapshot | null) => {
     const choices: ScopeChoice[] = group
       ? group.memberProjects.map((member) => {
@@ -72,7 +76,7 @@ export function SettingsScopeNotice({
           const { primary, secondary } = environment
             ? settingsScopeEnvironmentLabels(environment, environments)
             : {
-                primary: member.environmentLabel ?? gt("Environment"),
+                primary: member.environmentLabel ?? gt`Environment`,
                 secondary: member.environmentId,
               };
           return {
@@ -90,18 +94,15 @@ export function SettingsScopeNotice({
         ? projectGroups.map((group) => ({
             label: group.displayName,
             secondary: [
-              ...(group.archived ? [gt("Archived", { $context: "project state" })] : []),
-              ...(projectGroups.some(
-                (other) =>
-                  other.projectKey !== group.projectKey && other.displayName === group.displayName,
-              )
+              ...(group.archived ? [gt({ context: "project state" })`Archived`] : []),
+              ...((projectNameCounts?.get(group.displayName) ?? 0) > 1
                 ? settingsScopeProjectMachines(group, environments).flatMap(
                     ({ primary, secondary }) => [primary, secondary].filter(Boolean),
                   )
                 : []),
               group.workspaceRoot,
             ].filter(Boolean),
-            icon: <ProjectFavicon project={group} className="size-4 shrink-0" />,
+            icon: <ProjectFavicon project={group} className="size-4 shrink-0" defer />,
             search: selectProjectAxis(search, group.projectKey),
           }))
         : target === "environment"
@@ -122,13 +123,20 @@ export function SettingsScopeNotice({
               })
           : [
               {
-                label: gt("Open all environments"),
+                label: gt`Open all environments`,
                 icon: <LayersIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />,
                 search: {},
               },
             ];
     return choices.map((choice) => (
-      <div key={JSON.stringify(choice.search)} className={ITEM_ROW_CLASSNAME}>
+      <div
+        key={JSON.stringify(choice.search)}
+        className={cn(
+          ITEM_ROW_CLASSNAME,
+          target === "project" &&
+            "[content-visibility:auto] [contain-intrinsic-block-size:auto_60px]",
+        )}
+      >
         <Button
           size="sm-multiline"
           variant="secondary"

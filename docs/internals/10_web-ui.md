@@ -64,6 +64,22 @@ they can't repaint `bg-card border rounded-lg`. `t3code/no-raw-surface` flags th
 - Shadows come from the surface, or `shadow-dialog` and `shadow-composer`. A divider is `border-t`
   or `border-b` with `border-divider`.
 
+### Theme tokens
+
+Token rules in `index.css` sit in three cascade layers after Tailwind's: `palette` (a theme's
+colors), `roles` (contrast tiers derived from them) and `material` (surface styles). A later layer
+wins on the same element whatever the specificity, so a surface style never needs `!important` to
+beat a theme. A theme's recipe goes in `palette`, a derived tier in `roles`, a style's recipe in
+`material`. Unlayered rules beat all three, so a component override stays unlayered, and so does
+theme CSS a user imports. A component token that a theme or style must still replace goes in
+`palette`, as in [`settingsShell.css`](../../apps/web/src/components/settings/settingsShell.css).
+
+Colored labels (`text-primary`, `text-destructive` and the status `text-*-foreground` colors) clamp
+their lightness in their `--text-color-*` keys, so fills and borders keep the theme's color: below
+`--text-ceiling` in light, above `--text-floor` in dark. Hand-written CSS that colors a label, such
+as a shadow root's, reads the `--text-color-*` key; `--color-*` is the unclamped fill color.
+A surface that lifts off the canvas raises the floor instead of re-declaring the colors.
+
 ## Handlers in large components
 
 V8 gives every closure created in one render a single shared scope. A memoized handler keeps
@@ -79,6 +95,32 @@ Calls inside the component keep the plain function, so work that resumes after a
 acts on the render it started in. A function that a child calls during render, or after an
 `await`, comes from a module-level factory memoized on its inputs, so its closure keeps only
 those inputs.
+
+## Thread pop-out windows
+
+A pop-out is an empty `about:blank` window that the main page draws into with a React portal
+([`ThreadPopoutHost.tsx`](../../apps/web/src/components/ThreadPopoutHost.tsx)). It is not a second
+client: the chat stays in the main page's React tree, so it shares that page's connections, atoms,
+drafts and pending sends, and there is nothing to keep in sync between windows. The main window
+shows a placeholder for a popped-out thread, so a thread has one editor.
+
+It is desktop only. All of the app's code runs in the main page, and Chromium stops the frames,
+timers and resize observers of a page that is covered, minimized or in a background tab, which
+freezes every pop-out that page draws. The desktop main process turns background throttling off
+for the main window while a pop-out is open. A browser has no such switch.
+
+The code runs in one window and the nodes live in another, so:
+
+- The pop-out's document makes its nodes with the main document's `createElement` and similar
+  methods, so nodes that React or a library makes stay instances of the main window's `Element`, and
+  `instanceof` checks keep working. Markup parsed from `innerHTML` and events do not: a key pressed
+  in a pop-out is a `KeyboardEvent` of that window. Key routing uses `isElementOfAnyWindow()`.
+- The globals `window` and `document` are the main window's. Code a pop-out can show reads sizes,
+  selection, focus and listeners from `useOwnerWindow()` or from an element's `ownerDocument`.
+  A shortcut scope a pop-out registers passes its window as `view`.
+- Every portal mounts in `usePortalContainer()`. The `components/ui` popups already do. A bare
+  `createPortal(…, document.body)` opens in the main window.
+- Toasts and the dialog hosts in the root route stay in the main window.
 
 ## React Compiler
 

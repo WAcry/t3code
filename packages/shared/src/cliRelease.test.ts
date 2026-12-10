@@ -34,10 +34,10 @@ describe("cliRelease", () => {
     const version = "0.1.12-nightly.20261123.5165-pr28845.4";
     const file = `t3-${version}-linux-x64.tar.gz`;
     expect(cliReleaseAssetUrl(version, file)).toBe(
-      `https://github.com/WAcry/t2code/releases/download/v${version}/${file}`,
+      `https://github.com/WAcry/t3code/releases/download/v${version}/${file}`,
     );
     expect(cliReleaseAssetUrl(version, "SHA256SUMS", "https://example.com/upstream-mirror")).toBe(
-      `https://github.com/WAcry/t2code/releases/download/v${version}/SHA256SUMS`,
+      `https://github.com/WAcry/t3code/releases/download/v${version}/SHA256SUMS`,
     );
   });
 

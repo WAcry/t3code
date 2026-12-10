@@ -42,24 +42,24 @@ $candidate = "fork-nightly/$releaseTag"
 git push origin $candidate
 ```
 
-等候选的 `Fork nightly` 构建成功。把候选快进到 `main` 后，手动触发发布工作流，复用同一提交的产物。 [候选和发布任务](https://github.com/WAcry/t2code/actions/workflows/fork-nightly.yml)
+等候选的 `Fork nightly` 构建成功。把候选快进到 `main` 后，手动触发发布工作流，复用同一提交的产物。 [候选和发布任务](https://github.com/WAcry/t3code/actions/workflows/fork-nightly.yml)
 
 ```powershell
 $buildRunId = Read-Host '输入成功的候选构建编号'
 $sha = git rev-parse $candidate
-$builtSha = gh run view $buildRunId --repo WAcry/t2code --json headSha --jq .headSha
+$builtSha = gh run view $buildRunId --repo WAcry/t3code --json headSha --jq .headSha
 if ($builtSha -ne $sha) { throw '构建提交与候选提交不一致' }
-gh run watch $buildRunId --repo WAcry/t2code --exit-status
+gh run watch $buildRunId --repo WAcry/t3code --exit-status
 if ($LASTEXITCODE -ne 0) { throw '候选构建失败' }
 git push origin "${candidate}:main"
 if ($LASTEXITCODE -ne 0) { throw 'main 推送失败' }
-gh workflow run fork-nightly.yml --repo WAcry/t2code --ref main -f publish=true -f "build_run_id=$buildRunId"
+gh workflow run fork-nightly.yml --repo WAcry/t3code --ref main -f publish=true -f "build_run_id=$buildRunId"
 ```
 
 基线无法通过合并或回归检查时，保留上次通过验证的发布。更换 nightly 的决议和已有补丁的同步依据都保留在新发布的 Git 祖先和补丁文档中。
 
 ## GitHub Actions 故障排查
 
-普通 CI 在 fork 上使用 GitHub 托管的 Ubuntu 和 macOS runner。上游增加 CI job 时检查新 job 的 runner 标签。可在 `Changes` job 的 “Set up job” 步骤核对实际分配结果。 [普通 CI](https://github.com/WAcry/t2code/actions/workflows/ci.yml)
+普通 CI 在 fork 上使用 GitHub 托管的 Ubuntu 和 macOS runner。上游增加 CI job 时检查新 job 的 runner 标签。可在 `Changes` job 的 “Set up job” 步骤核对实际分配结果。 [普通 CI](https://github.com/WAcry/t3code/actions/workflows/ci.yml)
 
-如果推送后没有运行记录，手动触发返回 HTTP 422 `Actions has been disabled for this repository`，仓库管理员应查看 Actions 首页。即使 API 显示 `enabled: true`，首页也可能有 `Workflows on this fork have been disabled` 提示。点击 `I understand my workflows, go ahead and re-enable them` 后重新触发。 [Actions 首页](https://github.com/WAcry/t2code/actions)
+如果推送后没有运行记录，手动触发返回 HTTP 422 `Actions has been disabled for this repository`，仓库管理员应查看 Actions 首页。即使 API 显示 `enabled: true`，首页也可能有 `Workflows on this fork have been disabled` 提示。点击 `I understand my workflows, go ahead and re-enable them` 后重新触发。 [Actions 首页](https://github.com/WAcry/t3code/actions)

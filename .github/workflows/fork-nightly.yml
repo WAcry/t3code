@@ -25,7 +25,7 @@ concurrency:
 jobs:
   source:
     name: Verify pinned release sources
-    # The repository ID for WAcry/t2code stays the same across renames.
+    # The repository ID for WAcry/t3code stays the same across renames.
     if: github.repository_id == '1469130764'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -398,9 +398,7 @@ jobs:
           ${main_source}- [Workspace panes source](https://github.com/pingdotgg/t3code/commit/$PR_COMMIT).
           - [Fork build](https://github.com/$GH_REPO/actions/runs/$BUILD_RUN_ID) from \`$GITHUB_SHA\`.
 
-          This fork carries more conversation history across harness switches and reads longer passages from referenced threads. It accepts higher input-token usage to reduce lost context. See the [fork's context policy](https://github.com/$GH_REPO/blob/$GITHUB_SHA/FORK.md#对话上下文补丁) for the budgets.
-
-          The desktop installers use the upstream T3 Code (Nightly) name, icons, app ID, version, and data directories. Telemetry is off by default. Install desktop updates manually from this repository's releases.
+          The desktop installers use the upstream T3 Code (Nightly) name, icons, app ID, version, and data directories. T3 Code telemetry and self-updates are disabled. Update manually from this repository's releases.
 
           Desktop packages are available for Windows, Linux, and macOS on x64 and arm64. Windows installers are unsigned and macOS builds are not notarized.
 

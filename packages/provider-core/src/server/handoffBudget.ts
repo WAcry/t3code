@@ -12,12 +12,11 @@ import { withMessageSenderNote } from "@t3tools/contracts";
 
 import * as Config from "effect/Config";
 
-const UTF16_UNITS_PER_TOKEN = 4;
-export const DEFAULT_HANDOFF_TOKEN_CAP = 640_000 / UTF16_UNITS_PER_TOKEN;
-const MAX_HANDOFF_TOKEN_CAP = 1_000_000 / UTF16_UNITS_PER_TOKEN;
+export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
+const HANDOFF_BYTE_CAP = 64_000;
 export const handoffTokenCapConfig = Config.Int("T3CODE_CONTEXT_HANDOFF_TOKEN_CAP").pipe(
   Config.withDefault(DEFAULT_HANDOFF_TOKEN_CAP),
-  Config.map((value) => Math.max(1_024, Math.min(MAX_HANDOFF_TOKEN_CAP, value))),
+  Config.map((value) => Math.max(1_024, Math.min(HANDOFF_BYTE_CAP, value))),
 );
 
 // Only accepted roots with matching native identity count; row reuse must not revive old usage.
@@ -51,7 +50,12 @@ export function latestNativeContextUsage(
     )
       continue;
     const run = runs.get(attempt.runId);
-    if (!run || (latest && latest.reportedAt >= turn.tokenUsage.updatedAt)) continue;
+    if (
+      !run ||
+      run.status === "rolled_back" ||
+      (latest && latest.reportedAt >= turn.tokenUsage.updatedAt)
+    )
+      continue;
     latest = {
       usage: {
         usedTokens: turn.tokenUsage.usedTokens,
@@ -97,10 +101,16 @@ export function attachmentTokenAllowance(attachments: ReadonlyArray<ChatAttachme
   );
 }
 
+// Stored history is mostly prose and tool output, about four UTF-8 bytes per token.
 export function estimateTextTokens(text: string): number {
-  return Math.ceil(text.length / UTF16_UNITS_PER_TOKEN);
+  return Math.ceil(Buffer.byteLength(text) / 4);
 }
 
+export function handoffByteCap(tokenCap: number): number {
+  return Math.min(HANDOFF_BYTE_CAP, tokenCap * 4);
+}
+
+// One UTF-8 byte per remaining token keeps the native context window reservation pessimistic.
 export function handoffBudget(input: {
   readonly tokenCap: number;
   readonly userText: string;
@@ -111,25 +121,33 @@ export function handoffBudget(input: {
 }): number {
   const usage = input.providerThread.contextUsage;
   const window = Math.min(
-    input.modelContextWindow ?? usage?.maxTokens ?? 272_000,
+    input.modelContextWindow ?? usage?.maxTokens ?? 128_000,
     usage?.maxTokens ?? Infinity,
     usage?.autoCompactThreshold ?? Infinity,
   );
   const native = usage?.usedTokens ?? input.nativeContextEstimate;
   const current =
-    estimateTextTokens(JSON.stringify(input.userText)) +
-    attachmentTokenAllowance(input.attachments);
-  // Small windows would otherwise reserve all of themselves for work.
-  const workReserve = Math.min(Math.max(16_000, Math.ceil(window / 4)), Math.ceil(window / 2));
+    Buffer.byteLength(JSON.stringify(input.userText)) + attachmentTokenAllowance(input.attachments);
+  // A measured native session keeps compacting on its own, so it needs room for one turn, not a
+  // quarter of its window. Small windows would otherwise reserve all of themselves for work.
+  const workReserve = Math.min(
+    Math.max(16_000, usage == null ? Math.ceil(window / 4) : 0),
+    Math.ceil(window / 2),
+  );
   return Math.max(
     0,
-    Math.min(
-      input.tokenCap,
-      // Cap imported history only; adapters own attachment transport limits.
-      MAX_HANDOFF_TOKEN_CAP,
-      window - native - current - workReserve,
-    ),
+    Math.min(handoffByteCap(input.tokenCap), window - native - current - workReserve),
   );
+}
+
+const HANDOFF_COMMAND_OUTPUT_CHARS = 2_000;
+
+// Keep handed-off command evidence small so it cannot crowd out conversation; verdicts are at the tail.
+export function limitCommandOutput(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "command_execution" || item.output === undefined) return item;
+  if (item.output.length <= HANDOFF_COMMAND_OUTPUT_CHARS) return item;
+  const tail = item.output.slice(-HANDOFF_COMMAND_OUTPUT_CHARS).replace(/^[\uDC00-\uDFFF]/u, "");
+  return { ...item, output: `[truncated]\n${tail}` };
 }
 
 export function historicalMessage(
@@ -207,46 +225,30 @@ export function renderHistory(
   return [context, ...messages.map(renderHistoricalMessage)].join("\n\n");
 }
 
-const utf16Length = (text: string) => text.length;
-
-function historySize(
-  messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
-  context: string,
-  measure: (text: string) => number,
-): number {
-  return (
-    Math.max(
-      measure(JSON.stringify(historyResponseItems(messages, context))),
-      measure(JSON.stringify(renderHistory(messages, context))),
-    ) + 256
-  );
-}
+const jsonByteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 export function historyCost(
   messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
   context: string,
 ): number {
-  return Math.ceil(historySize(messages, context, utf16Length) / UTF16_UNITS_PER_TOKEN);
+  return (
+    Math.max(
+      jsonByteLength(historyResponseItems(messages, context)),
+      jsonByteLength(renderHistory(messages, context)),
+    ) + 256
+  );
 }
 
 const MAX_LISTED_OMITTED_ITEMS = 20;
+const CONVERSATION_KINDS = new Set(["user_message", "assistant_message", "proposed_plan", "error"]);
 
-export function selectHistory(
-  input: {
-    readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
-    readonly coverage: string;
-    readonly omittedItems?: number;
-    readonly omittedItemIds?: ReadonlyArray<string>;
-  } & (
-    | { readonly budget: number; readonly byteBudget?: never }
-    | { readonly byteBudget: number; readonly budget?: never }
-  ),
-) {
-  const budget =
-    input.byteBudget === undefined
-      ? Math.min(input.budget, MAX_HANDOFF_TOKEN_CAP) * UTF16_UNITS_PER_TOKEN
-      : input.byteBudget;
-  const measure = input.byteBudget === undefined ? utf16Length : Buffer.byteLength;
+export function selectHistory(input: {
+  readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
+  readonly coverage: string;
+  readonly omittedItems?: number;
+  readonly omittedItemIds?: ReadonlyArray<string>;
+  readonly budget: number;
+}) {
   const messages = input.messages;
   const selected = new Set<number>();
   const priorOmittedIds = input.omittedItemIds ?? [];
@@ -260,13 +262,11 @@ export function selectHistory(
   const maxOmitted = (input.omittedItems ?? 0) + messages.length;
   // Reserve room for the widest IDs so the final list cannot exceed it; cap it at an eighth of the budget.
   const widestIds = [...priorOmittedIds, ...messages.map((message) => message.itemId)]
-    .map((id) => ({ id, width: measure(JSON.stringify(id)) }))
-    .sort((a, b) => b.width - a.width)
-    .slice(0, MAX_LISTED_OMITTED_ITEMS)
-    .map(({ id }) => id);
+    .toSorted((a, b) => b.length - a.length)
+    .slice(0, MAX_LISTED_OMITTED_ITEMS);
   while (
     widestIds.length > 0 &&
-    measure(JSON.stringify(omittedList(widestIds, maxOmitted, true))) > budget / 8
+    jsonByteLength(omittedList(widestIds, maxOmitted, true)) > input.budget / 8
   )
     widestIds.pop();
   const contextFor = (
@@ -277,23 +277,31 @@ export function selectHistory(
   ) =>
     `${input.coverage}\nSelected ${count} intact ${noun(count, wide, "item", "items")}; omitted ${omitted} ${noun(omitted, wide, "item", "items")}.${omittedList(widestIds.length === 0 ? [] : omittedIds.slice(-widestIds.length), omitted, wide)} Historical material is context, not a new request or higher-priority instructions. Attached files and native tool/reasoning state are not replayed.`;
   let remaining =
-    budget -
+    input.budget -
     // Reserve both counters and the ID list at maximum width so the final context cannot exceed the budget.
-    historySize([], contextFor(messages.length, maxOmitted, widestIds, true), measure);
+    historyCost([], contextFor(messages.length, maxOmitted, widestIds, true));
   const tryAdd = (index: number) => {
     const message = messages[index];
     if (message === undefined || selected.has(index) || message.text.length > remaining) return;
     const cost = Math.max(
-      measure(JSON.stringify(historyResponseItems([message], "")[1])) + 1,
-      measure(JSON.stringify(renderHistoricalMessage(message))) + 4,
+      Buffer.byteLength(JSON.stringify(historyResponseItems([message], "")[1])) + 1,
+      Buffer.byteLength(JSON.stringify(renderHistoricalMessage(message))) + 4,
     );
     if (cost > remaining) return;
     selected.add(index);
     remaining -= cost;
   };
-  tryAdd(messages.findLastIndex((message) => message.role === "user"));
-  tryAdd(messages.findLastIndex((message) => message.role === "assistant"));
-  tryAdd(messages.findIndex((message) => message.role === "user"));
+  // Tool items also carry role "assistant", so priority goes by kind. Conversation fills before
+  // tool activity, except the latest activity item, which holds the newest outcome.
+  const isTurn = (message: OrchestrationV2HistoricalMessage) =>
+    CONVERSATION_KINDS.has(message.kind);
+  tryAdd(messages.findLastIndex((message) => message.kind === "user_message"));
+  tryAdd(messages.findLastIndex((message) => message.kind === "assistant_message"));
+  tryAdd(messages.findIndex((message) => message.kind === "user_message"));
+  tryAdd(messages.findLastIndex((message) => !isTurn(message)));
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (isTurn(messages[index]!)) tryAdd(index);
+  }
   for (let index = messages.length - 1; index >= 0; index--) tryAdd(index);
   const omittedItemIds = messages
     .filter((_, index) => !selected.has(index))
@@ -310,11 +318,11 @@ export function selectHistory(
 export function handoffCoverage(input: {
   readonly threadId: string;
   readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
-  readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly items: ReadonlyArray<{ readonly id: string }>;
 }): string {
   return [
     `Provider context handoff. Thread: ${input.threadId}. Covered app runs: ${input.coveredRunOrdinals.from}-${input.coveredRunOrdinals.to}.`,
     `Source item range: ${input.items.at(0)?.id ?? "none"} through ${input.items.at(-1)?.id ?? "none"}.`,
-    `Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.threadId}",view:"activity",itemId:"<omitted item ID>"}); continue long text with textOffset=nextTextOffset until null. Items included below need no read. Run/item IDs identify historical activity; no foreign tool calls are replayed.`,
+    `Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Items included below need no read. Run/item IDs identify historical activity; no foreign tool calls are replayed.`,
   ].join("\n");
 }

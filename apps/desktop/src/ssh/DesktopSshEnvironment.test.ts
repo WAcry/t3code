@@ -56,7 +56,7 @@ describe("resolveDesktopSshCliRunner", () => {
 
       assert.deepStrictEqual(runner, {
         archiveVersion: "0.1.12-nightly.20261123.5165-pr28845.4",
-        releaseBaseUrl: "https://github.com/WAcry/t2code/releases/download",
+        releaseBaseUrl: "https://github.com/WAcry/t3code/releases/download",
       });
     }),
   );

@@ -10,6 +10,13 @@ import { SecretRequestCard } from "./SecretRequestCard";
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
   const { item, visibility } = row.projectedItem;
+  const retryRunId =
+    visibility === "local" &&
+    item.type === "run_interrupt_result" &&
+    item.runId !== null &&
+    ctx.retryableWorkspacePreparationRunIds.has(item.runId)
+      ? item.runId
+      : null;
   if (item.type === "subagent") {
     return (
       <WorkLogBlock continues={row.continuesWorkLog} precedesPrompt={row.precedesPrompt}>
@@ -18,20 +25,14 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     );
   }
   if (item.type === "run_interrupt_result") {
-    const runId = item.runId;
-    const canRetry =
-      visibility === "local" &&
-      runId !== null &&
-      ctx.retryableWorkspacePreparationRunIds.has(runId);
     return (
       <WorkLogBlock continues={row.continuesWorkLog} precedesPrompt={row.precedesPrompt}>
         <V2LifecycleRow
           environmentId={ctx.activeThreadEnvironmentId}
           item={item}
-          runs={ctx.runs}
           onOpenThread={ctx.onOpenThread}
           onRetryWorkspacePreparation={
-            canRetry ? () => ctx.onRetryWorkspacePreparation?.(runId) : undefined
+            retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
           }
         />
       </WorkLogBlock>
@@ -78,8 +79,10 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       environmentId={ctx.activeThreadEnvironmentId}
       item={item}
       resourceSummary={row.resourceSummary}
-      runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}
+      onRetryWorkspacePreparation={
+        retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
+      }
     />
   );
 }
@@ -99,7 +102,6 @@ export const V2SubagentGroup = memo(function V2SubagentGroup({
             environmentId={ctx.activeThreadEnvironmentId}
             key={item.id}
             item={item}
-            runs={ctx.runs}
             onOpenThread={ctx.onOpenThread}
           />
         ) : null,

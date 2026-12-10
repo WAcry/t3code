@@ -127,37 +127,6 @@ export const PullRequestSummaryFields = Schema.Struct({
 })
 export interface PullRequestSummaryFields extends Schema.Struct.Type<typeof PullRequestSummaryFields.fields> {}
 
-/** A stack of PullRequests */
-export const PullRequestStack = Schema.Struct({
-  /** A number uniquely identifying the stack within its repository */
-  number: Shared.Int,
-  /** The total number of pull requests in the stack */
-  size: Shared.Int,
-  /** The branch that the stack's pull requests target */
-  baseRefName: Schema.String
-})
-export interface PullRequestStack extends Schema.Struct.Type<typeof PullRequestStack.fields> {}
-
-/** A member of a PullRequestStack */
-export const PullRequestStackEntry = Schema.Struct({
-  /** This entry's position in the stack, where 1 is the closest to the base branch, 2 is stacked on top of 1, etc. */
-  position: Shared.Int
-})
-export interface PullRequestStackEntry extends Schema.Struct.Type<typeof PullRequestStackEntry.fields> {}
-
-/**
- * `fragment PullRequestStackFields on PullRequest`
- *
- * A repository pull request.
- */
-export const PullRequestStackFields = Schema.Struct({
-  /** The stack this Pull Request belongs to, or null if it is not part of a stack */
-  stack: Schema.NullOr(PullRequestStack),
-  /** The stack entry for this Pull Request, or null if it is not part of a stack */
-  stackEntry: Schema.NullOr(PullRequestStackEntry)
-})
-export interface PullRequestStackFields extends Schema.Struct.Type<typeof PullRequestStackFields.fields> {}
-
 /** A repository contains the content for a project. */
 export const PullRequestSummaryRepositoryRepository = Schema.Struct({
   /** Returns a single pull request from the current repository by number. */
@@ -195,10 +164,31 @@ export declare namespace PullRequestSummary {
   export type Result = typeof PullRequestSummary.result.Type
 }
 
+/** A stack of PullRequests */
+export const PullRequestStack = Schema.Struct({
+  /** A number uniquely identifying the stack within its repository */
+  number: Shared.Int,
+  /** The total number of pull requests in the stack */
+  size: Shared.Int,
+  /** The branch that the stack's pull requests target */
+  baseRefName: Schema.String
+})
+export interface PullRequestStack extends Schema.Struct.Type<typeof PullRequestStack.fields> {}
+
+/** A member of a PullRequestStack */
+export const PullRequestStackEntry = Schema.Struct({
+  /** This entry's position in the stack, where 1 is the closest to the base branch, 2 is stacked on top of 1, etc. */
+  position: Shared.Int
+})
+export interface PullRequestStackEntry extends Schema.Struct.Type<typeof PullRequestStackEntry.fields> {}
+
 /** A repository pull request. */
 export const PullRequestSummaryWithStacksRepositoryPullRequestPullRequest = Schema.Struct({
   ...PullRequestSummaryFields.fields,
-  ...PullRequestStackFields.fields
+  /** The stack this Pull Request belongs to, or null if it is not part of a stack */
+  stack: Schema.NullOr(PullRequestStack),
+  /** The stack entry for this Pull Request, or null if it is not part of a stack */
+  stackEntry: Schema.NullOr(PullRequestStackEntry)
 })
 export interface PullRequestSummaryWithStacksRepositoryPullRequestPullRequest extends Schema.Struct.Type<typeof PullRequestSummaryWithStacksRepositoryPullRequestPullRequest.fields> {}
 
@@ -218,11 +208,10 @@ export const PullRequestSummaryWithStacks = GraphQL.query("PullRequestSummaryWit
       { name: "number", body: "Int!" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestSummaryFields...PullRequestStackFields}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestSummaryFields stack{number size baseRefName}stackEntry{position}}}"] }
     ],
     fragments: [
-      { name: "PullRequestSummaryFields", body: ["on PullRequest{number title url state isDraft mergeable reviewDecision additions deletions changedFiles updatedAt mergedAt closedAt headRefName baseRefName author{__typename login avatarUrl...on User{name}}latestReviews(first:20){nodes{state isMinimized author{__typename login}}}commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"] },
-      { name: "PullRequestStackFields", body: ["on PullRequest{stack{number size baseRefName}stackEntry{position}}"] }
+      { name: "PullRequestSummaryFields", body: ["on PullRequest{number title url state isDraft mergeable reviewDecision additions deletions changedFiles updatedAt mergedAt closedAt headRefName baseRefName author{__typename login avatarUrl...on User{name}}latestReviews(first:20){nodes{state isMinimized author{__typename login}}}commits(last:1){nodes{commit{statusCheckRollup{state}}}}}"] }
     ]
   },
   variables: {
@@ -284,10 +273,19 @@ export declare namespace PullRequestStats {
   export type Result = typeof PullRequestStats.result.Type
 }
 
+/** A repository pull request. */
+export const PullRequestStackMembershipRepositoryPullRequestPullRequest = Schema.Struct({
+  /** The stack this Pull Request belongs to, or null if it is not part of a stack */
+  stack: Schema.NullOr(PullRequestStack),
+  /** The stack entry for this Pull Request, or null if it is not part of a stack */
+  stackEntry: Schema.NullOr(PullRequestStackEntry)
+})
+export interface PullRequestStackMembershipRepositoryPullRequestPullRequest extends Schema.Struct.Type<typeof PullRequestStackMembershipRepositoryPullRequestPullRequest.fields> {}
+
 /** A repository contains the content for a project. */
 export const PullRequestStackMembershipRepositoryRepository = Schema.Struct({
   /** Returns a single pull request from the current repository by number. */
-  pullRequest: Schema.NullOr(PullRequestStackFields)
+  pullRequest: Schema.NullOr(PullRequestStackMembershipRepositoryPullRequestPullRequest)
 })
 export interface PullRequestStackMembershipRepositoryRepository extends Schema.Struct.Type<typeof PullRequestStackMembershipRepositoryRepository.fields> {}
 
@@ -300,11 +298,9 @@ export const PullRequestStackMembership = GraphQL.query("PullRequestStackMembers
       { name: "number", body: "Int!" }
     ],
     selections: [
-      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){...PullRequestStackFields}}"] }
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){pullRequest(number:$", "number", "){stack{number size baseRefName}stackEntry{position}}}"] }
     ],
-    fragments: [
-      { name: "PullRequestStackFields", body: ["on PullRequest{stack{number size baseRefName}stackEntry{position}}"] }
-    ]
+    fragments: []
   },
   variables: {
     owner: Schema.String,

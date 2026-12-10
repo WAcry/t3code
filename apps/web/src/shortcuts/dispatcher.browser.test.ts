@@ -1,7 +1,16 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { createElement, Fragment } from "react";
 
-import { dispatchMenuAction, registerCommands, registerMenuAction } from "./dispatcher";
+import { render } from "../../test/render";
+import { LayoutPaneContext, type LayoutPaneState } from "../layout/layoutPaneContext";
+import { usePaneCommands } from "../layout/paneCommands";
+import {
+  dispatchMenuAction,
+  hasCommandForKeyDown,
+  registerCommands,
+  registerMenuAction,
+} from "./dispatcher";
 
 function bindings(entries: ReadonlyArray<[string, KeybindingCommand]>): ResolvedKeybindingsConfig {
   return entries.map(([key, command]) => ({
@@ -82,34 +91,25 @@ describe("command dispatcher", () => {
     expect(lower).toHaveBeenCalledOnce();
   });
 
-  it("lets a scope claim raw keys before command lookup", () => {
-    const onEscape = vi.fn((event: KeyboardEvent) => (event.key === "Escape" ? undefined : false));
-    const command = vi.fn();
-    using stack = new DisposableStack();
-    stack.defer(registerCommands({ "chat.new": command }, { keybindings, onKeyDown: onEscape }));
+  it.each([{ key: "k", isComposing: true, keyCode: 75 }])(
+    "leaves a composing keydown to the IME: %o",
+    (composition) => {
+      const command = vi.fn();
+      using stack = new DisposableStack();
+      stack.defer(registerCommands({ "chat.new": command }, { keybindings }));
 
-    press("Escape");
-    press("k");
+      const event = new KeyboardEvent("keydown", {
+        ...composition,
+        cancelable: true,
+        bubbles: true,
+      });
+      window.dispatchEvent(event);
 
-    expect(onEscape).toHaveBeenCalledTimes(2);
-    expect(command).toHaveBeenCalledOnce();
-  });
-
-  it("tells observers whether a scope consumed the key, after the scopes ran", () => {
-    const calls: Array<string> = [];
-    using stack = new DisposableStack();
-    stack.defer(
-      registerCommands({}, { observe: (_event, consumed) => calls.push(`observe:${consumed}`) }),
-    );
-    stack.defer(
-      registerCommands({ "chat.new": () => void calls.push("command") }, { keybindings }),
-    );
-
-    press("k");
-    press("x");
-
-    expect(calls).toEqual(["command", "observe:true", "observe:false"]);
-  });
+      expect(command).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+      expect(hasCommandForKeyDown(event)).toBe(false);
+    },
+  );
 
   it("consumes a command chord pressed inside a confirmation without running its handler", () => {
     const command = vi.fn();
@@ -130,27 +130,27 @@ describe("command dispatcher", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it("skips capture scopes for keydowns inside a keybinding recorder", () => {
-    const command = vi.fn((event: KeyboardEvent) => {
-      event.preventDefault();
-    });
-    const recorder = document.createElement("div");
-    recorder.setAttribute("data-keybinding-capture", "");
-    const target = document.createElement("button");
-    recorder.append(target);
-    document.body.append(recorder);
+  it("gives a scope only the keys of its own window", () => {
+    // A thread pop-out's composer registers after the main window's; it must not take their keys.
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const popout = frame.contentWindow as Window & typeof globalThis;
+    const main = vi.fn();
+    const other = vi.fn();
     using stack = new DisposableStack();
-    stack.defer(() => recorder.remove());
-    stack.defer(registerCommands({ "chat.new": command }, { keybindings, capture: true }));
-
-    const event = new KeyboardEvent("keydown", { key: "k", cancelable: true, bubbles: true });
-    target.dispatchEvent(event);
-
-    expect(command).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(false);
+    stack.defer(() => frame.remove());
+    stack.defer(registerCommands({ "chat.new": main }, { keybindings }));
+    stack.defer(registerCommands({ "chat.new": other }, { keybindings, view: popout }));
 
     press("k");
-    expect(command).toHaveBeenCalledOnce();
+    expect(main).toHaveBeenCalledOnce();
+    expect(other).not.toHaveBeenCalled();
+
+    popout.dispatchEvent(
+      new popout.KeyboardEvent("keydown", { key: "k", cancelable: true, bubbles: true }),
+    );
+    expect(other).toHaveBeenCalledOnce();
+    expect(main).toHaveBeenCalledOnce();
   });
 
   it("routes a menu action to its newest handler", () => {
@@ -166,5 +166,76 @@ describe("command dispatcher", () => {
 
     expect(newer).toHaveBeenCalledOnce();
     expect(older).toHaveBeenCalledOnce();
+  });
+});
+
+function pane(paneId: string, focus: "focused" | "related" | "none"): LayoutPaneState {
+  return {
+    tabId: paneId,
+    paneId,
+    split: true,
+    narrow: false,
+    leadingEdge: false,
+    trailingEdge: false,
+    focused: focus === "focused",
+    related: focus === "related",
+    visible: true,
+  };
+}
+
+function PaneCommands({ onNew, thread }: { onNew: () => void; thread?: boolean }) {
+  usePaneCommands(
+    { "chat.new": () => onNew() },
+    { keybindings: keybindings(), thread: thread === true },
+  );
+  return null;
+}
+
+function panes(
+  focused: "a" | "b" | null,
+  handlers: { a: () => void; b: () => void; related: () => void },
+  related = false,
+) {
+  return createElement(
+    Fragment,
+    null,
+    createElement(
+      LayoutPaneContext,
+      { value: pane("a", focused === "a" ? "focused" : "none") },
+      createElement(PaneCommands, { onNew: handlers.a }),
+    ),
+    createElement(
+      LayoutPaneContext,
+      { value: pane("b", focused === "b" ? "focused" : "none") },
+      createElement(PaneCommands, { onNew: handlers.b }),
+    ),
+    createElement(
+      LayoutPaneContext,
+      { value: pane("c", related ? "related" : "none") },
+      createElement(PaneCommands, { onNew: handlers.related, thread: true }),
+    ),
+  );
+}
+
+describe("usePaneCommands", () => {
+  it("routes a key to the focused pane alone and follows focus to another pane", async () => {
+    const handlers = { a: vi.fn(), b: vi.fn(), related: vi.fn() };
+    await using screen = await render(panes("a", handlers));
+
+    press("k");
+    expect(handlers.a).toHaveBeenCalledOnce();
+    expect(handlers.b).not.toHaveBeenCalled();
+    expect(handlers.related).not.toHaveBeenCalled();
+
+    await screen.rerender(panes("b", handlers));
+    press("k");
+    expect(handlers.a).toHaveBeenCalledOnce();
+    expect(handlers.b).toHaveBeenCalledOnce();
+
+    await screen.rerender(panes(null, handlers, true));
+    press("k");
+    expect(handlers.a).toHaveBeenCalledOnce();
+    expect(handlers.b).toHaveBeenCalledOnce();
+    expect(handlers.related).toHaveBeenCalledOnce();
   });
 });

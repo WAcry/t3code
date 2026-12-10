@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 
 import { RenderErrorBoundary } from "../components/RenderErrorBoundary";
@@ -18,25 +18,7 @@ import {
   layoutPageHref,
   parseLayoutPageLocation,
 } from "./pageNavigation";
-import { layoutPageTabLabel } from "./PaneTabs";
-
-const PullRequestsPage = lazy(() =>
-  import("../components/pullRequest/PullRequestsPage").then((module) => ({
-    default: module.PullRequestsPage,
-  })),
-);
-
-const IssuesPage = lazy(() =>
-  import("../components/issue/IssuesPage").then((module) => ({
-    default: module.IssuesPage,
-  })),
-);
-
-const WorkflowsPage = lazy(() =>
-  import("../components/workflows/WorkflowsPage").then((module) => ({
-    default: module.WorkflowsPage,
-  })),
-);
+import { workspacePage } from "./pageRegistry";
 
 /** A page that failed to render keeps its pane's tab notch, so its tabs stay reachable. */
 function LayoutPageFailure({
@@ -47,7 +29,9 @@ function LayoutPageFailure({
   onRetry: () => void;
 }) {
   const gt = useGT();
-  const { title, Icon } = layoutPageTabLabel(kind, gt);
+  const m = useMessages();
+  const { Icon, label } = workspacePage(kind);
+  const title = m(label);
   return (
     <SidebarInset variant="pane" className="h-full min-h-0 overflow-hidden overscroll-y-none">
       <div className="pane-mobile-chrome flex min-h-0 min-w-0 flex-1 flex-col">
@@ -67,7 +51,7 @@ function LayoutPageFailure({
           <Empty size="compact" role="alert">
             <CircleAlertIcon aria-hidden className="size-5.5 text-dim-foreground" />
             <EmptyHeader>
-              <EmptyTitle>{gt("Could not load this page")}</EmptyTitle>
+              <EmptyTitle>{gt`Could not load this page`}</EmptyTitle>
             </EmptyHeader>
             <div className="flex flex-wrap justify-center gap-2">
               <Button size="sm" variant="secondary" onClick={onRetry}>
@@ -85,7 +69,8 @@ function LayoutPageFailure({
 export function LayoutPageBody({ content }: { content: LayoutPageContent }) {
   const location = parseLayoutPageLocation(content);
   const navigate = useNavigate();
-  const gt = useGT();
+  const m = useMessages();
+  const page = workspacePage(content.kind);
   const [retryKey, setRetryKey] = useState(0);
   return (
     <LayoutPageLocationContext value={location}>
@@ -105,19 +90,15 @@ export function LayoutPageBody({ content }: { content: LayoutPageContent }) {
             </div>
           }
         >
-          {content.kind === "pull-requests" ? (
-            <PullRequestsPage />
-          ) : content.kind === "issues" ? (
-            <IssuesPage />
-          ) : content.kind === "workflows" ? (
-            <WorkflowsPage />
+          {page.opensAs === "tab" ? (
+            <page.Page />
           ) : (
             <div className="flex min-h-0 flex-1 items-center justify-center">
               <Button
                 variant="ghost"
                 onClick={() => void navigate({ href: layoutPageHref(content) })}
               >
-                {content.kind === "settings" ? gt("Open settings") : gt("Open usage")}
+                {m(page.openLabel)}
               </Button>
             </div>
           )}

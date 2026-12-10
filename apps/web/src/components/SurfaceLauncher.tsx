@@ -1,4 +1,5 @@
 import {
+  Bot,
   ChevronDown,
   FileDiff,
   Files,
@@ -53,6 +54,7 @@ export type LauncherSurfaceKind =
   | "pull-request"
   | "pull-requests"
   | "device"
+  | "subagents"
   | "side-chat";
 
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -66,6 +68,7 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   '[data-slot="autocomplete-popup"]',
 ]
   .map((selector) => `${selector}:is([data-open],[data-ending-style])`)
+  .concat('[data-context-menu="true"]')
   .join(",");
 
 /** The surfaces a launcher offers, in its order, with their letter and one-line hint. */
@@ -132,6 +135,13 @@ export const SURFACE_LAUNCHER_ENTRIES: ReadonlyArray<{
     icon: Smartphone,
     shortcut: "M",
     hint: msg("Available from a thread."),
+  },
+  {
+    kind: "subagents",
+    label: msg("Subagents"),
+    icon: Bot,
+    shortcut: "A",
+    hint: msg("No subagents in this thread yet."),
   },
 ];
 
@@ -293,7 +303,7 @@ export function surfaceShortcutActionForKey<
  * (`contenteditable="false"`) to an editable host around them, matching
  * ComposerPendingUserInputPanel's typing guard.
  */
-export function surfaceShortcutTargetsTypingContext(
+function surfaceShortcutTargetsTypingContext(
   target: { closest(selectors: string): unknown } | null,
 ): boolean {
   return (
@@ -371,10 +381,12 @@ export function useSurfaceLauncherKeys(input: {
   readonly activeRef: RefObject<boolean>;
   readonly actions: readonly SurfaceLauncherAction[];
   readonly onClose: (() => void) | undefined;
+  /** False while the panel that holds the launcher closes, so its keys stop at once. */
+  readonly enabled?: boolean;
 }): void {
   const { launcherRef, activeRef } = input;
   const handler = useEffectEvent((event: KeyboardEvent) => {
-    if (!activeRef.current) return;
+    if (input.enabled === false || !activeRef.current) return;
     if (openLayerMatches(LAUNCHER_SHORTCUT_BLOCKING_LAYERS)) return;
     if (moveLauncherFocus(launcherRef.current, event)) {
       event.preventDefault();
@@ -422,7 +434,7 @@ function BrowserProfileChooser(props: {
       <MenuTrigger
         render={
           <Button
-            aria-label={gt("Open browser in a profile")}
+            aria-label={gt`Open browser in a profile`}
             size="icon-micro"
             variant="ghost-muted"
           />
@@ -455,7 +467,7 @@ export function SurfaceLauncherRows(props: {
   const messages = useMessages();
   return (
     <>
-      <DraftProjectGroupLabel>{gt("Open a surface")}</DraftProjectGroupLabel>
+      <DraftProjectGroupLabel>{gt`Open a surface`}</DraftProjectGroupLabel>
       {SURFACE_LAUNCHER_ENTRIES.map((entry) => {
         const action = props.actions.find((candidate) => candidate.kind === entry.kind);
         if (!action) return null;
@@ -544,12 +556,12 @@ function PullRequestCell(props: { readonly row: LauncherPullRequestRow }) {
       label={
         <span ref={labelRef} className="group/pr-label">
           <span className="group-data-short/pr-label:hidden">
-            {one ? gt("Pull request") : gt("Pull requests")}
+            {one ? gt`Pull request` : gt`Pull requests`}
           </span>
           <span className="hidden group-data-short/pr-label:inline">
             {one
-              ? gt("PR", { $context: "short for pull request" })
-              : gt("PRs", { $context: "short for pull requests" })}
+              ? gt({ context: "short for pull request" })`PR`
+              : gt({ context: "short for pull requests" })`PRs`}
           </span>
         </span>
       }

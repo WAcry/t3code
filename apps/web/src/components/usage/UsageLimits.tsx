@@ -16,13 +16,14 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  usageLimitDisplayPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useLayoutEffect, useState } from "react";
 
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -133,32 +134,34 @@ function WindowBar({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const remaining = remainingPercent(window);
+  const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
-  const [barRef, paceMark] = usePaceMark(timeLeft);
+  const [barRef, paceMark] = usePaceMark(
+    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
+  );
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
   const label = window.label;
-  const summary =
-    timeLeft === null
+  const summary = showUsed
+    ? timeLeft === null
       ? resetsIn
-        ? gt("{label}: {remaining}% left, {resetsIn}", { label, remaining, resetsIn })
-        : gt("{label}: {remaining}% left", { label, remaining })
+        ? gt`${{ label }}: ${{ used: displayed }}% used, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ used: displayed }}% used`
       : resetsIn
-        ? gt("{label}: {remaining}% left, {timeLeft}% of the window left, {resetsIn}", {
-            label,
-            remaining,
-            timeLeft,
-            resetsIn,
-          })
-        : gt("{label}: {remaining}% left, {timeLeft}% of the window left", {
-            label,
-            remaining,
-            timeLeft,
-          });
+        ? gt`${{ label }}: ${{ used: displayed }}% used, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ used: displayed }}% used, ${{ timeLeft }}% of the window left`
+    : timeLeft === null
+      ? resetsIn
+        ? gt`${{ label }}: ${{ remaining }}% left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining }}% left`
+      : resetsIn
+        ? gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left`;
 
   return (
     <SharedTooltipTrigger
@@ -173,10 +176,10 @@ function WindowBar({
       }
       label={
         <div className="flex flex-col gap-0.5">
-          <span className="text-foreground">{gt("{remaining}% left", { remaining })}</span>
-          {timeLeft !== null ? (
-            <span>{gt("{timeLeft}% of the window left", { timeLeft })}</span>
-          ) : null}
+          <span className="text-foreground">
+            {showUsed ? gt`${{ used: displayed }}% used` : gt`${{ remaining }}% left`}
+          </span>
+          {timeLeft !== null ? <span>{gt`${{ timeLeft }}% of the window left`}</span> : null}
           {timeLeft !== null ? (
             <span className="text-muted-foreground">
               <T>The line is where even spending would be.</T>
@@ -184,7 +187,7 @@ function WindowBar({
           ) : null}
           {pace ? <Text variant="meta">{m(PACE[pace].label)}</Text> : null}
           {resetsAt ? (
-            <span className="text-muted-foreground">{gt("Resets {resetsAt}", { resetsAt })}</span>
+            <span className="text-muted-foreground">{gt`Resets ${{ resetsAt }}`}</span>
           ) : null}
           {resetsIn ? <span className="text-muted-foreground">{resetsIn}</span> : null}
         </div>
@@ -193,10 +196,10 @@ function WindowBar({
       {/* Clip both layers so the gap exposes even a translucent composer surface. */}
       <div className="absolute inset-0" style={paceMark?.gap}>
         <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {remaining > 0 ? (
+        {displayed > 0 ? (
           <div
             className="absolute inset-y-1.5 left-0 rounded-full"
-            style={{ width: `${remaining}%`, backgroundColor: color }}
+            style={{ width: `${displayed}%`, backgroundColor: color }}
           />
         ) : null}
       </div>
@@ -224,6 +227,7 @@ export function LimitWindows({
   readonly now: number;
   readonly compact?: boolean;
 }) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
   return (
@@ -250,7 +254,9 @@ export function LimitWindows({
             </span>
             <WindowBar color={color} window={window} now={now} />
             <Text variant="meta" numeric>
-              {gt("{remaining}% left", { remaining: remainingPercent(window) })}
+              {showUsed
+                ? gt`${{ used: usageLimitDisplayPercent(remainingPercent(window), true) }}% used`
+                : gt`${{ remaining: remainingPercent(window) }}% left`}
             </Text>
           </Fragment>
         );
@@ -364,7 +370,7 @@ export function ResetCredits({
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >
-              {busy ? gt("Using…") : choice.actionLabel}
+              {busy ? gt`Using…` : choice.actionLabel}
             </Button>
           ) : null}
         </div>

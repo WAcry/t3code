@@ -11,12 +11,7 @@ import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useServerConfigs } from "../../state/entities";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  isManagedSettingPath,
-  type ServerSettings,
-} from "@t3tools/contracts";
-import * as Equal from "effect/Equal";
+import { isManagedSettingPath, type ServerSettings } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useLayoutPageLocation } from "../../layout/pageNavigation";
@@ -48,12 +43,16 @@ import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import {
   isProjectScopedSettingKey,
   listProjectOverrides,
+  overrideChangesField,
   type ProjectOverrideEntry,
+  type ScopedSettingsTarget,
   scopedSettingsAreMixed,
   scopedSettingsSource,
+  type SettingField,
 } from "./scopedSettings";
 import { useClearProjectOverrides, useClearScopedSettings } from "./useScopedSettings";
 import {
+  isEnvironmentSettingCustomized,
   SettingInheritance,
   type SettingInheritanceState,
   SettingOverrideCount,
@@ -225,7 +224,7 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
           <Button
             size="icon-micro"
             variant="ghost-muted"
-            aria-label={gt("Background policy details")}
+            aria-label={gt`Background policy details`}
           >
             <InfoIcon className="size-3.5" />
           </Button>
@@ -276,6 +275,7 @@ export function SettingsSection({
   warning,
   titleAction,
   headerAction,
+  description,
   variant = "grouped",
   children,
   className,
@@ -287,15 +287,15 @@ export function SettingsSection({
   warning?: string | undefined;
   titleAction?: ReactNode;
   headerAction?: ReactNode;
+  /** A line under the title on what the section is for, when its rows don't say. */
+  description?: ReactNode;
   variant?: "grouped" | "plain";
   children: ReactNode;
 }) {
   const gt = useGT();
   const targetRef = useSettingsSearchTarget<HTMLElement>(sectionProps.id);
   const lock = useSettingsSectionLock();
-  const environmentWideSectionMessage = gt(
-    "Environment-wide settings. Select an environment to change them.",
-  );
+  const environmentWideSectionMessage = gt`Environment-wide settings. Select an environment to change them.`;
   const lockIndicator = lock.locked ? (
     <Tooltip>
       <TooltipTrigger
@@ -328,7 +328,7 @@ export function SettingsSection({
           className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="flex items-center gap-2 text-title text-foreground">
+            <h2 className="flex items-center gap-2 text-title text-dim-foreground">
               {icon}
               {title}
             </h2>
@@ -355,6 +355,9 @@ export function SettingsSection({
               {headerAction}
               {lockIndicator}
             </div>
+          ) : null}
+          {description ? (
+            <p className="w-full text-meta text-muted-foreground">{description}</p>
           ) : null}
         </div>
       )}
@@ -395,9 +398,10 @@ const SettingsRowFocusContext = createContext<(() => void) | null>(null);
 function projectOverrides(
   context: ReturnType<typeof useOptionalSettingsScope>,
   scopedKeys: ReadonlyArray<keyof ServerSettings>,
+  field: SettingField | undefined,
 ): SettingOverridingProject[] {
   if (context === null || scopedKeys.length === 0) return [];
-  return listProjectOverrides(context.connectedEnvironments, scopedKeys).flatMap((entry) => {
+  return listProjectOverrides(context.connectedEnvironments, scopedKeys, field).flatMap((entry) => {
     const group = context.groups.find((candidate) =>
       candidate.memberProjects.some(
         (member) => member.environmentId === entry.environmentId && member.id === entry.projectId,
@@ -431,6 +435,7 @@ export function SettingsRow({
   devicePreference = false,
   settingKeys = EMPTY_SETTING_KEYS,
   managedPaths = EMPTY_MANAGED_PATHS,
+  settingField,
   mixed: mixedOverride,
   managed,
   children,
@@ -453,6 +458,8 @@ export function SettingsRow({
   settingKeys?: readonly (keyof ServerSettings)[];
   /** Dot paths inside a setting, such as `storageCleanup.logsAfterDays`, an administrator can lock. */
   managedPaths?: readonly string[];
+  /** The fields of an object setting this row edits, shown in the value source popover. */
+  settingField?: SettingField;
   mixed?: boolean;
   /** Why an administrator's policy turns this row's control off, from the contract's denial helpers. */
   managed?: string | undefined;
@@ -519,8 +526,35 @@ export function SettingsRow({
   const sectionLocked = sectionLock?.locked === true;
   const mixed =
     mixedOverride ?? (context !== null && scopedSettingsAreMixed(context.targets, settingKeys));
+  const environmentSettingsById = new Map(
+    (context?.connectedEnvironments ?? []).flatMap((environment) =>
+      environment.serverConfig
+        ? [[environment.environmentId, environment.serverConfig.settings] as const]
+        : [],
+    ),
+  );
+  // A project override that leaves this row's fields alone is inherited for this row.
   const source =
-    context && isProjectScope ? scopedSettingsSource(context.targets, scopedKeys) : null;
+    context && isProjectScope
+      ? scopedSettingsSource(
+          context.targets.map((target) => ({
+            sources: Object.fromEntries(
+              scopedKeys.map((key) => [
+                key,
+                target.sources[key] === "project" &&
+                !overrideChangesField(
+                  target.settings[key],
+                  environmentSettingsById.get(target.environmentId)?.[key],
+                  settingField,
+                )
+                  ? "environment"
+                  : target.sources[key],
+              ]),
+            ) as ScopedSettingsTarget["sources"],
+          })),
+          scopedKeys,
+        )
+      : null;
   const unavailable =
     serverScoped &&
     (!canWriteSettings ||
@@ -531,14 +565,9 @@ export function SettingsRow({
           (environment) => environment.environmentId === context.scope.environmentIds[0],
         )?.label ?? null)
       : null;
-  const environmentSettingsById = new Map(
-    (context?.connectedEnvironments ?? []).flatMap((environment) =>
-      environment.serverConfig
-        ? [[environment.environmentId, environment.serverConfig.settings] as const]
-        : [],
-    ),
-  );
-  const overridingProjects = isProjectScope ? [] : projectOverrides(context, scopedKeys);
+  const overridingProjects = isProjectScope
+    ? []
+    : projectOverrides(context, scopedKeys, settingField);
   const renderedReset =
     unavailable ||
     deviceReadOnly ||
@@ -548,11 +577,13 @@ export function SettingsRow({
         <SettingResetButton
           ariaLabel={
             typeof title === "string"
-              ? gt("Reset {title} to default", { title })
-              : gt("Reset override to default")
+              ? gt`Reset ${{ title }} to default`
+              : gt`Reset override to default`
           }
-          tooltip={gt("Reset to inherited value")}
-          onClick={() => (onResetOverride ? onResetOverride() : clearOverrides(scopedKeys))}
+          tooltip={gt`Reset to inherited value`}
+          onClick={() =>
+            onResetOverride ? onResetOverride() : clearOverrides(scopedKeys, settingField)
+          }
         />
       ) : null
     ) : (
@@ -584,30 +615,28 @@ export function SettingsRow({
           .join(", ")
       : primaryEnvironment?.label;
     return environments
-      ? gt("This connection lacks permission to change settings on {environments}.", {
-          environments,
-        })
+      ? gt`This connection lacks permission to change settings on ${{ environments }}.`
       : context
-        ? gt("This connection lacks permission to change settings on the selected environment.")
-        : gt("This connection lacks permission to change settings on the primary environment.");
+        ? gt`This connection lacks permission to change settings on the selected environment.`
+        : gt`This connection lacks permission to change settings on the primary environment.`;
   };
   const renderedControl =
     managed !== undefined && control
       ? inertControl(managed)
       : managedBy !== undefined && control
-        ? inertControl(gt("Managed by {organization}.", { organization: managedBy }))
+        ? inertControl(gt`Managed by ${{ organization: managedBy }}.`)
         : unavailable && control
           ? inertControl(
               !canWriteSettings
                 ? lackingPermissionMessage()
                 : context
-                  ? gt("Reconnect the selected environment to change this setting.")
+                  ? gt`Reconnect the selected environment to change this setting.`
                   : PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE,
             )
           : environmentWide && control && !sectionLocked
-            ? inertControl(gt("Environment-wide setting. Select an environment to change it."))
+            ? inertControl(gt`Environment-wide setting. Select an environment to change it.`)
             : deviceReadOnly && control
-              ? inertControl(gt("Saved on this device. Select All projects to change it."))
+              ? inertControl(gt`Saved on this device. Select All projects to change it.`)
               : control;
   const customized =
     context !== null &&
@@ -616,27 +645,27 @@ export function SettingsRow({
         const environmentSettings = environmentSettingsById.get(candidate.environmentId);
         return (
           environmentSettings !== undefined &&
-          !Equal.equals(environmentSettings[key], DEFAULT_SERVER_SETTINGS[key])
+          isEnvironmentSettingCustomized(environmentSettings, key, settingField)
         );
       }),
     );
   const inheritance: { state: SettingInheritanceState; summary: string } = mixed
-    ? { state: "mixed", summary: gt("Mixed across selected environments") }
+    ? { state: "mixed", summary: gt`Mixed across selected environments` }
     : source === "project"
-      ? { state: "overridden", summary: gt("Overridden for this project") }
+      ? { state: "overridden", summary: gt`Overridden for this project` }
       : source === "t3.json"
-        ? { state: "inherited", summary: gt("Inherited from the repository's t3.json") }
+        ? { state: "inherited", summary: gt`Inherited from the repository's t3.json` }
         : source === "environment" && scopedKeys.length > 0
           ? {
               state: "inherited",
               summary:
                 inheritedFrom === null
-                  ? gt("Inherited from environment")
-                  : gt("Inherited from {environment}", { environment: inheritedFrom }),
+                  ? gt`Inherited from environment`
+                  : gt`Inherited from ${{ environment: inheritedFrom }}`,
             }
           : customized
-            ? { state: "environment", summary: gt("Set on the environment") }
-            : { state: "default", summary: gt("Built-in default") };
+            ? { state: "environment", summary: gt`Set on the environment` }
+            : { state: "default", summary: gt`Built-in default` };
   // The indicator shows only where a value was set somewhere: a project or
   // environment value, t3.json, a mixed selection, or projects overriding it.
   // A row on its built-in default, or inheriting one, stays quiet.
@@ -662,11 +691,12 @@ export function SettingsRow({
         {...(context.scope.kind === "project" || context.scope.kind === "checkout"
           ? { projectLabel: context.scope.group.displayName }
           : {})}
+        field={settingField}
         overridingProjects={overridingProjects}
         {...(canWriteSettings
           ? {
               onClearOverrides: (entries: readonly ProjectOverrideEntry[]) =>
-                clearProjectOverrides(entries, scopedKeys),
+                clearProjectOverrides(entries, scopedKeys, settingField),
             }
           : {})}
         footer={
@@ -703,7 +733,7 @@ export function SettingsRow({
           {leading ? <SettingsRowTile>{leading}</SettingsRowTile> : null}
           <div className="min-w-0 flex-1 space-y-0.75">
             <div className="flex min-h-5 items-center gap-1.5">
-              <h3 className="text-label text-foreground">{title}</h3>
+              <h3 className="min-w-0 text-label text-foreground">{title}</h3>
               {renderedInheritance ? (
                 <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                   {renderedInheritance}
@@ -821,7 +851,7 @@ export function SettingResetButton({
         }}
       >
         <RotateCcwIcon aria-hidden />
-        {tooltip ?? gt("Reset to default")}
+        {tooltip ?? gt`Reset to default`}
       </Button>
     );
   }
@@ -848,7 +878,7 @@ export function SettingResetButton({
           </Button>
         }
       />
-      <TooltipPopup side="top">{tooltip ?? gt("Reset to default")}</TooltipPopup>
+      <TooltipPopup side="top">{tooltip ?? gt`Reset to default`}</TooltipPopup>
     </Tooltip>
   );
 }

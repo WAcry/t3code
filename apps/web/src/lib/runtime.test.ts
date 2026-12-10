@@ -15,11 +15,19 @@ describe("web runtime relay telemetry policy", () => {
   it.each([
     {
       surface: "desktop opt-out",
-      desktopBridge: { getRelayTelemetryEnabled: () => false, getAppBranding: () => null },
+      desktopBridge: {
+        getRelayTelemetryEnabled: () => false,
+        getAppBranding: () => null,
+        getLocalEnvironmentEnabled: () => true,
+      },
     },
     {
       surface: "desktop opt-in",
-      desktopBridge: { getRelayTelemetryEnabled: () => true, getAppBranding: () => null },
+      desktopBridge: {
+        getRelayTelemetryEnabled: () => true,
+        getAppBranding: () => null,
+        getLocalEnvironmentEnabled: () => true,
+      },
     },
     {
       surface: "ordinary browser",

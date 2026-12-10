@@ -47,15 +47,15 @@ import {
 import type { ProviderChangeRequestSummary } from "@t3tools/source-control-core/server/PullRequestProvider";
 
 import type * as GitHubSchema from "../../schema/github.graphql.ts";
-import {
-  PullRequestStackFields,
-  type PullRequestSummaryFields,
-  type PullRequestWatchFingerprintRepositoryPullRequestPullRequest as WatchedPullRequest,
+import type {
+  PullRequestSummaryFields,
+  PullRequestWatchFingerprintRepositoryPullRequestPullRequest as WatchedPullRequest,
 } from "./pullRequestBatches.graphql.ts";
 import {
   PageInfo as ListingPageInfo,
   PullRequestList,
   PullRequestRow,
+  PullRequestRowStack,
   PullRequestSearch,
   PullRequestSearchWithStacks,
 } from "./pullRequestListings.graphql.ts";
@@ -859,13 +859,8 @@ function toDetail(raw: DetailFields): GitHubPullRequestDetail {
 const decodeUnknownList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeWorkflowRuns = decodeJsonResult(RawWorkflowRunsSchema);
 const decodeFileEntry = Schema.decodeUnknownExit(RawPullRequestFileSchema);
-const decodeRow = Schema.decodeUnknownExit(
-  Schema.Struct({
-    ...PullRequestRow.fields,
-    stack: Schema.optionalKey(PullRequestStackFields.fields.stack),
-    stackEntry: Schema.optionalKey(PullRequestStackFields.fields.stackEntry),
-  }),
-);
+const decodeRow = Schema.decodeUnknownExit(PullRequestRow);
+const decodeRowStack = Schema.decodeUnknownExit(PullRequestRowStack);
 
 /** Decode rows individually so one invalid node cannot blank the entire listing. */
 const LenientRows = Schema.Struct({
@@ -925,7 +920,8 @@ function toRow(
   const decodedNode = decodeRow(entry);
   if (!Exit.isSuccess(decodedNode)) return null;
   const node = decodedNode.value;
-  const stack = toStackMembership(node);
+  const decodedStack = decodeRowStack(entry);
+  const stack = Exit.isSuccess(decodedStack) ? toStackMembership(decodedStack.value) : undefined;
   const reviewRequests = nodesOf(node.reviewRequests).flatMap(
     (request): ReadonlyArray<ReviewRequestFields> => {
       const reviewer = request.requestedReviewer;
@@ -1023,7 +1019,7 @@ export interface GitHubPullRequestSummary {
 }
 
 export function toPullRequestSummary(
-  pr: PullRequestSummaryFields & Partial<PullRequestStackFields>,
+  pr: PullRequestSummaryFields & Parameters<typeof toStackMembership>[0],
 ): GitHubPullRequestSummary {
   return {
     number: pr.number,
@@ -1459,7 +1455,7 @@ type ReviewThreadsPullRequest = NonNullable<
 function toReviewThreadEntries(threads: ReviewThreadPage, viewer: string | null) {
   const threadNodes = nodesOf(threads);
   const entries = threadNodes.flatMap((thread): ReadonlyArray<GitHubReviewThreadEntry> => {
-    const path = trimmed(thread.path);
+    const path = thread.path || null;
     const id = trimmed(thread.id);
     const loaded = nodesOf(thread.comments);
     // Hidden comments are left out, as in `toComments`; a thread with none left is dropped.

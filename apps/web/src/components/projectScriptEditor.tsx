@@ -22,7 +22,7 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import React, { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import {
@@ -61,8 +61,8 @@ import { isMacPlatform } from "~/lib/utils";
 import { DialogSubmitKbd, isDialogSubmitShortcut } from "./DialogSubmitShortcut";
 import { Textarea } from "./ui/textarea";
 
-const SCRIPT_ICONS: Array<{ id: ProjectScriptIcon; label: string }> = [
-  { id: "play", label: msg("Play") },
+const SCRIPT_ICONS: Array<{ id: ProjectScriptIcon; label: string | Msg }> = [
+  { id: "play", label: msg({ context: "icon name, play symbol" })`Play` },
   { id: "test", label: msg("Test") },
   { id: "lint", label: msg("Lint") },
   { id: "configure", label: msg("Configure") },
@@ -124,9 +124,7 @@ function KeybindingField(props: {
         disabled={props.disabled}
         value={props.value}
         onKeyDown={props.onKeyDown}
-        aria-description={gt(
-          "Press a shortcut. Backspace clears it. Shortcuts are environment-wide.",
-        )}
+        aria-description={gt`Press a shortcut. Backspace clears it. Shortcuts are environment-wide.`}
         className="absolute inset-0 size-full cursor-pointer rounded-[inherit] opacity-0 outline-none"
       />
       {caps.length > 0 ? (
@@ -144,7 +142,7 @@ function KeybindingField(props: {
           type="button"
           variant="ghost-muted"
           size="icon-xs"
-          aria-label={gt("Clear keybinding")}
+          aria-label={gt`Clear keybinding`}
           disabled={props.disabled}
           onClick={props.onClear}
           className="relative ms-auto shrink-0"
@@ -269,6 +267,7 @@ export function ProjectScriptEditorDialog({
   }
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useComposerMenuState(!canEditActions);
   const [deleteName, setDeleteName] = useState("");
+  if (shown === null) return null;
 
   return (
     <>
@@ -325,7 +324,7 @@ export function ProjectScriptEditorDialog({
               onClick={() => {
                 if (!request?.scriptId) return;
                 if (!readEnvironmentScope(environmentId, editScope)) {
-                  setValidationError(gt("This connection cannot change project actions."));
+                  setValidationError(gt`This connection cannot change project actions.`);
                   return;
                 }
                 setDeleteConfirmOpen(false);
@@ -396,6 +395,12 @@ function ProjectScriptEditorForm({
   );
 
   const isEditing = request.scriptId != null;
+  // Another window can delete the action and add one with the same name, so the same id. Once
+  // gone it stays gone, so Save never overwrites the replacement.
+  const [removed, setRemoved] = useState(false);
+  if (!removed && isEditing && !scripts.some((script) => script.id === request.scriptId)) {
+    setRemoved(true);
+  }
 
   const close = () => {
     pendingSubmissionRef.current = null;
@@ -427,27 +432,31 @@ function ProjectScriptEditorForm({
     event.preventDefault();
     if (pendingSubmissionRef.current !== null) return;
     if (!readEnvironmentScope(environmentId, editScope)) {
-      setValidationError(gt("This connection cannot change project actions."));
+      setValidationError(gt`This connection cannot change project actions.`);
       return;
     }
     const changesKeybinding =
       (keybinding.trim() || null) !== (request.initial.keybinding?.trim() || null);
     const canChangeKeybinding = readEnvironmentScope(environmentId, AuthSettingsWriteScope);
     if (changesKeybinding && !canChangeKeybinding) {
-      setValidationError(gt("This connection cannot change keyboard shortcuts."));
+      setValidationError(gt`This connection cannot change keyboard shortcuts.`);
       return;
     }
     const trimmedName = name.trim();
     const trimmedCommand = command.trim();
     if (trimmedName.length === 0) {
-      setValidationError(gt("Name is required."));
+      setValidationError(gt`Name is required.`);
       return;
     }
     if (trimmedCommand.length === 0) {
-      setValidationError(gt("Command is required."));
+      setValidationError(gt`Command is required.`);
       return;
     }
 
+    if (removed) {
+      setValidationError(m(msg("Script not found.")));
+      return;
+    }
     setValidationError(null);
     const createdScriptId = createdScriptIdRef.current;
     const scriptId = request.scriptId ?? createdScriptId;
@@ -479,7 +488,7 @@ function ProjectScriptEditorForm({
         autoOpenPreview: trimmedPreviewUrl.length > 0 ? autoOpenPreview : false,
       } satisfies NewProjectScriptInput;
     } catch (error) {
-      setValidationError(thrownErrorMessage(error, m) ?? gt("Failed to save action."));
+      setValidationError(thrownErrorMessage(error, m) ?? gt`Failed to save action.`);
       return;
     }
 
@@ -502,7 +511,7 @@ function ProjectScriptEditorForm({
         if (result._tag === "Failure") {
           if (!isAtomCommandInterrupted(result)) {
             const error = squashAtomCommandFailure(result);
-            setValidationError(thrownErrorMessage(error, m) ?? gt("Failed to save action."));
+            setValidationError(thrownErrorMessage(error, m) ?? gt`Failed to save action.`);
           }
         } else {
           close();
@@ -510,7 +519,7 @@ function ProjectScriptEditorForm({
       }
     } catch (error) {
       if (pendingSubmissionRef.current === submission) {
-        setValidationError(thrownErrorMessage(error, m) ?? gt("Failed to save action."));
+        setValidationError(thrownErrorMessage(error, m) ?? gt`Failed to save action.`);
       }
     }
     if (pendingSubmissionRef.current === submission) {
@@ -547,7 +556,7 @@ function ProjectScriptEditorForm({
                           variant="secondary"
                           size="icon"
                           className="shrink-0"
-                          aria-label={gt("Choose icon")}
+                          aria-label={gt`Choose icon`}
                         />
                       }
                     >
@@ -582,7 +591,7 @@ function ProjectScriptEditorForm({
                   <Input
                     id="script-name"
                     autoFocus
-                    placeholder={gt("Test", { $context: "example action name" })}
+                    placeholder={gt({ context: "example action name" })`Test`}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                   />
@@ -685,7 +694,7 @@ function ProjectScriptEditorForm({
             variant="secondary"
             className="sm:mr-auto"
             disabled={isSaving || !canEditActions}
-            onClick={() => onRequestDelete(name)}
+            onClick={() => onRequestDelete(request.initial.name)}
           >
             <Trash2Icon aria-hidden />
             <T context="verb, delete the action">Delete</T>

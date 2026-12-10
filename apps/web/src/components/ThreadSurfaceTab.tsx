@@ -55,7 +55,7 @@ import {
   waitForThreadChatSendReady,
 } from "../layout/threadSurfaceBridge";
 import { showThreadChatBeside } from "../layout/openRules";
-import { requestLayoutSurfacePlacement } from "../layout/surfaceSync";
+import { openLayoutSurfaceAt } from "../layout/surfaceSync";
 import { shortcutLabelForCommand } from "../keybindings";
 import { readLocalApi } from "../localApi";
 import { randomUUID } from "../lib/utils";
@@ -77,8 +77,14 @@ import {
   type RightPanelSurface,
 } from "../rightPanelStore";
 import {
+  filterNonRolledBackSubagentShells,
+  hasAnyThreadSubagents,
+  partitionProjectionSubagents,
+} from "@t3tools/client-runtime/state/thread-subagents";
+import {
   readThreadShell,
   useAllEnvironmentShellsBootstrapped,
+  useDescendantSubagentShells,
   useEnvironmentSupportsServerBrowser,
   useProject,
   useServerConfigs,
@@ -128,7 +134,12 @@ import {
   pullRequestPanelContext,
   threadPullRequestPanelTarget,
 } from "./pullRequest/pullRequestDetail.logic";
-import { ThreadPullRequestsPanel } from "./pullRequest/ThreadPullRequestsPanel";
+import { trackRequiredChunkLoad } from "../lib/chunkReloadGuard";
+import {
+  loadIssueDetailPanel,
+  loadPullRequestDetailPanel,
+  loadThreadPullRequestsPanel,
+} from "./chat/rightPanelSurfacePreload";
 import { RightPanelTabs } from "./RightPanelTabs";
 import {
   PersistentThreadTerminalDrawer,
@@ -140,7 +151,6 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { m } from "../i18n/messages";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 
-// Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
 const SideThreadPane = lazy(() => import("./chat/SideThreadPane"));
 const LinkedThreadPane = lazy(() =>
   import("./chat/LinkedThreadPane").then((module) => ({ default: module.LinkedThreadPane })),
@@ -153,13 +163,13 @@ const DevicePanel = lazy(() =>
   import("./device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("./files/FilePreviewPanel"));
-const PullRequestDetailPanel = lazy(() =>
-  import("./pullRequest/PullRequestDetailPanel").then((module) => ({
-    default: module.PullRequestDetailPanel,
+const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
+const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
+const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
+const ThreadSubagentsPanel = lazy(() =>
+  import("./chat/ThreadSubagentsPanel").then((module) => ({
+    default: module.ThreadSubagentsPanel,
   })),
-);
-const IssueDetailPanel = lazy(() =>
-  import("./issue/IssueDetailPanel").then((module) => ({ default: module.IssueDetailPanel })),
 );
 
 const EMPTY_PENDING: ReadonlySet<string> = new Set();
@@ -257,7 +267,7 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
       modelSelection: context.serverThread?.modelSelection,
     }),
     onError: (description) =>
-      toastManager.add({ type: "error", title: gt("Could not open side chat"), description }),
+      toastManager.add({ type: "error", title: gt`Could not open side chat`, description }),
   });
   const serverConfigLoaded = context.serverConfig !== null;
   const shell = context.serverThread;
@@ -287,17 +297,37 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
       serverConfigLoaded,
     );
   const linkedCount = visibleThreadPullRequests(shell?.pullRequests ?? []).length;
+  const { rolledBackOnlyChildThreadIds } = partitionProjectionSubagents(projection ?? null);
+  const rawChildSubagentShells = useDescendantSubagentShells(
+    context.isServerThread ? threadRef : null,
+  );
+  const childSubagentShells = filterNonRolledBackSubagentShells(
+    rawChildSubagentShells,
+    rolledBackOnlyChildThreadIds,
+  );
+  const hasPendingSubagentTasks = (shell?.pendingBackgroundTasks ?? []).some(
+    (task) => task.kind === "subagent",
+  );
+  const subagentsAvailable =
+    context.isServerThread &&
+    (hasPendingSubagentTasks ||
+      (shell?.runningSubagentCount ?? 0) > 0 ||
+      hasAnyThreadSubagents({
+        currentThreadId: threadRef.threadId,
+        projection: projection ?? null,
+        shells: childSubagentShells,
+      }));
   // Why the browser cannot open here: each case its own reason.
   const browserUnavailableReason =
     sessionStatus === "Initial"
-      ? gt("Connecting to the environment.")
+      ? gt`Connecting to the environment.`
       : sessionStatus === "Failure"
-        ? gt("Can't reach the environment.")
+        ? gt`Can't reach the environment.`
         : !canOperatePreview
-          ? gt("Ask the environment owner for preview access.")
+          ? gt`Ask the environment owner for preview access.`
           : isPreviewSupportedInRuntime() || serverBrowser
             ? null
-            : gt("Only available in the desktop app.");
+            : gt`Only available in the desktop app.`;
   const available: Record<LauncherSurfaceKind, boolean> = {
     browser: browserUnavailableReason === null,
     terminal: context.gitCwd !== null && canOperateTerminal,
@@ -310,6 +340,7 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
       serverConfigLoaded &&
       (linkedCount > 0 || (shell?.issues?.length ?? 0) > 0),
     device: true,
+    subagents: subagentsAvailable,
     "side-chat": sideChat.available,
   };
   const open = (
@@ -336,6 +367,9 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
       case "pull-requests":
         store.open(threadRef, "pull-requests");
         return;
+      case "subagents":
+        store.open(threadRef, "subagents");
+        return;
       case "device":
         store.open(threadRef, "device");
         return;
@@ -355,7 +389,7 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
             toastManager.add(
               stackedThreadToast({
                 type: "error",
-                title: gt("Unable to open browser"),
+                title: gt`Unable to open browser`,
                 description: error.message,
               }),
             );
@@ -516,12 +550,12 @@ function ThreadTerminalTab({ threadRef }: { threadRef: ScopedThreadRef }) {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const bridge = useThreadChatBridge(threadRef);
   const shortcutLabels = useTerminalShortcutLabels();
-  const { paneId } = useLayoutPane();
+  const { paneId, visible } = useLayoutPane();
   return (
     <PersistentThreadTerminalDrawer
       threadRef={threadRef}
       threadId={threadRef.threadId}
-      active
+      active={visible}
       launchContext={bridge?.terminalLaunchContext ?? null}
       {...shortcutLabels}
       keybindings={keybindings}
@@ -540,7 +574,7 @@ function useThreadTitle(threadRef: ScopedThreadRef): string | null {
   const shell = useQuietThreadShell(threadRef);
   const draft = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
   const gt = useGT();
-  return shell?.title ?? (draft ? gt("New thread") : null);
+  return shell?.title ?? (draft ? gt`New thread` : null);
 }
 
 function ThreadSurfacePane({
@@ -571,10 +605,9 @@ function ThreadSurfacePane({
     browserProfileId?: string,
     duplicateFrom?: PreviewSessionSnapshot,
   ) => {
-    if (paneId !== null && openers.available[kind]) {
-      requestLayoutSurfacePlacement(threadRef, { kind: "pane", paneId });
-    }
-    openers.open(kind, browserProfileId, duplicateFrom);
+    const open = () => openers.open(kind, browserProfileId, duplicateFrom);
+    if (paneId === null) open();
+    else openLayoutSurfaceAt(threadRef, { kind: "pane", paneId }, open);
   };
   const getShortcutContext = () => ({
     terminalFocus: false,
@@ -622,6 +655,7 @@ function ThreadSurfacePane({
         }
       }}
       onCloseSurface={close}
+      onKeepFile={(relativePath) => useRightPanelStore.getState().keepFile(threadRef, relativePath)}
       onCloseSelectedSurfaces={noop}
       onOpenInMainView={openInMainView}
       onRenameDevice={(id, title) =>
@@ -649,7 +683,9 @@ function ThreadSurfacePane({
       onAddPullRequest={() => add("pull-request")}
       onAddPullRequests={() => add("pull-requests")}
       onAddDevice={() => add("device")}
+      onAddSubagents={context.isServerThread ? () => add("subagents") : undefined}
       onAddSideChat={() => add("side-chat")}
+      subagentsAvailable={openers.available.subagents}
       sideChatAvailable={openers.available["side-chat"]}
       browserAvailable={openers.available.browser}
       browserUnavailableReason={openers.browserUnavailableReason}
@@ -685,11 +721,11 @@ function ThreadGoneState({ threadless, onClose }: { threadless: boolean; onClose
         <EmptyMedia variant="icon">
           <Unlink2Icon />
         </EmptyMedia>
-        <EmptyTitle>{threadless ? gt("Its project is gone") : gt("Its thread is gone")}</EmptyTitle>
+        <EmptyTitle>{threadless ? gt`Its project is gone` : gt`Its thread is gone`}</EmptyTitle>
         <EmptyDescription>
           {threadless
-            ? gt("The project this was opened in no longer exists.")
-            : gt("The thread this was opened from no longer exists.")}
+            ? gt`The project this was opened in no longer exists.`
+            : gt`The thread this was opened from no longer exists.`}
         </EmptyDescription>
         <div className="mt-4 flex justify-center">
           <Button size="sm" variant="secondary" onClick={onClose}>
@@ -727,6 +763,7 @@ function ThreadSurfaceContent({
 }) {
   const gt = useGT();
   const bridge = useThreadChatBridge(threadRef);
+  const openInMainView = useOpenSurfaceInMainView(threadRef);
   const { paneId } = useLayoutPane();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const availableEditors =
@@ -767,6 +804,10 @@ function ThreadSurfaceContent({
             surface={surface}
             parentPanel={sideChatParentPanel}
             onClose={() => void closeThreadSurface(threadRef, surface.id)}
+            onBackToSubagents={
+              openers.available.subagents ? () => openInPane("subagents") : undefined
+            }
+            onOpenInMainView={() => openInMainView(surface)}
           />
         </Suspense>
       );
@@ -778,6 +819,11 @@ function ThreadSurfaceContent({
             panelRef={threadRef}
             surface={surface}
             visible={visible}
+            onBackToSubagents={
+              openers.available.subagents ? () => openInPane("subagents") : undefined
+            }
+            onOpenInMainView={() => openInMainView(surface)}
+            onClose={() => void closeThreadSurface(threadRef, surface.id)}
           />
         </Suspense>
       );
@@ -904,8 +950,8 @@ function ThreadSurfaceContent({
         return (
           <PullRequestsUnavailableState
             icon={IssueGlyph.issue}
-            title={gt("Issues unavailable")}
-            error={gt("Update this environment's T3 Code server to browse issues.")}
+            title={gt`Issues unavailable`}
+            error={gt`Update this environment's T3 Code server to browse issues.`}
           />
         );
       }
@@ -951,7 +997,7 @@ function ThreadSurfaceContent({
               1
               ? {
                   onBack: () => openInPane("pull-requests"),
-                  backLabel: gt("Back to linked items"),
+                  backLabel: gt`Back to linked items`,
                 }
               : {})}
           />
@@ -959,7 +1005,17 @@ function ThreadSurfaceContent({
       );
 
     case "pull-requests":
-      return <ThreadPullRequestsPanel threadRef={threadRef} />;
+      return (
+        <Suspense fallback={null}>
+          <ThreadPullRequestsPanel threadRef={threadRef} />
+        </Suspense>
+      );
+    case "subagents":
+      return (
+        <Suspense fallback={null}>
+          <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />
+        </Suspense>
+      );
     case "device":
       return (
         <Suspense fallback={null}>
@@ -979,8 +1035,8 @@ function ThreadSurfaceContent({
         return (
           <FileSurfaceState
             icon={<FolderX />}
-            title={gt("No project folder")}
-            description={gt("This thread has no workspace folder, so there are no files to show.")}
+            title={gt`No project folder`}
+            description={gt`This thread has no workspace folder, so there are no files to show.`}
           />
         );
       }
@@ -1007,9 +1063,10 @@ function ThreadSurfaceContent({
             {...(attachment ? { attachment } : {})}
             revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
             revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
-            onOpenFile={(relativePath) =>
-              useRightPanelStore.getState().openFile(threadRef, relativePath)
+            onOpenFile={(relativePath, tabMode) =>
+              useRightPanelStore.getState().openFile(threadRef, relativePath, undefined, tabMode)
             }
+            onAttachFile={bridge?.attachFile}
             onNavigateFolder={(relativePath, folderTrail, keepSource) =>
               useRightPanelStore
                 .getState()

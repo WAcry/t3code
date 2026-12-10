@@ -7,7 +7,7 @@ const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
-export const FORK_CLI_RELEASES_PAGE_URL = "https://github.com/WAcry/t2code/releases";
+export const FORK_CLI_RELEASES_PAGE_URL = "https://github.com/WAcry/t3code/releases";
 export const FORK_CLI_RELEASE_BASE_URL = `${FORK_CLI_RELEASES_PAGE_URL}/download`;
 
 export function isForkCliReleaseVersion(version: string): boolean {

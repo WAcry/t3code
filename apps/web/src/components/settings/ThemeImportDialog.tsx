@@ -35,7 +35,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { ThemeSearchSection } from "./ThemeSearchSection";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, plural, part } from "gt-react";
 import { m } from "../../i18n/messages";
 
 /**
@@ -51,10 +51,7 @@ const MAX_HIGHLIGHTED_JSON_LENGTH = 20_000;
 function describeOversizedThemeFile(bytes: number): string | null {
   if (bytes <= MAX_THEME_FILE_BYTES) return null;
   return m(
-    msg(
-      "That file is {size}. Theme files are only a few KB, so this one was not read (limit {limit}).",
-      { size: formatBytes(bytes), limit: formatBytes(MAX_THEME_FILE_BYTES) },
-    ),
+    msg`That file is ${{ size: formatBytes(bytes) }}. Theme files are only a few KB, so this one was not read (limit ${{ limit: formatBytes(MAX_THEME_FILE_BYTES) }}).`,
   );
 }
 
@@ -78,7 +75,7 @@ function escapeJsonHtml(value: string): string {
 
 function highlightJson(value: string): string {
   const tokenPattern =
-    /"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g;
+    /"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g;
   let highlighted = "";
   let cursor = 0;
 
@@ -86,6 +83,12 @@ function highlightJson(value: string): string {
     const token = match[0];
     const index = match.index ?? 0;
     highlighted += escapeJsonHtml(value.slice(cursor, index));
+    cursor = index + token.length;
+    // Comments are matched only so quotes inside them cannot open a string; they stay unstyled.
+    if (token.startsWith("/")) {
+      highlighted += escapeJsonHtml(token);
+      continue;
+    }
 
     let tokenClass = "text-[var(--app-theme-secondary-foreground,var(--color-amber-600))]";
     if (token.startsWith('"')) {
@@ -96,7 +99,6 @@ function highlightJson(value: string): string {
       tokenClass = "text-[var(--app-theme-accent-surface-foreground,var(--color-violet-600))]";
     }
     highlighted += `<span class="${tokenClass}">${escapeJsonHtml(token)}</span>`;
-    cursor = index + token.length;
   }
 
   return highlighted + escapeJsonHtml(value.slice(cursor));
@@ -135,7 +137,7 @@ function ThemeJsonEditor({
         </pre>
       )}
       <textarea
-        aria-label={gt("Theme JSON")}
+        aria-label={gt`Theme JSON`}
         className={cn(
           "relative z-10 block min-h-16 w-full resize-y overflow-auto bg-transparent p-3 font-mono text-caption leading-5 caret-foreground outline-none placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground",
           isPlainText ? "text-foreground" : "text-transparent",
@@ -145,7 +147,7 @@ function ThemeJsonEditor({
         onScroll={syncScroll}
         placeholder={
           // oxlint-disable-next-line t3code/no-untranslated-copy -- example theme JSON
-          '{ "name": "Aurora", "type": "dark",\n  "colors": { "editor.background": "#0b0e14", … } }'
+          '{ "name": "Rosewood", "type": "dark",\n  "colors": { "editor.background": "#0b0e14", … } }'
         }
         spellCheck={false}
         value={value}
@@ -217,7 +219,7 @@ function versionedCopy(theme: ThemeDefinition, preferredName?: string | null): T
     const candidate = renameTheme(theme, numberedThemeName(theme.label, ` (${copy})`));
     if (!isThemeIdTaken(candidate.id)) return candidate;
   }
-  throw new Error(m(msg('Too many copies of "{label}".', { label: theme.label })));
+  throw new Error(m(msg`Too many copies of "${{ label: theme.label }}".`));
 }
 
 function StagedThemeRow({ file, onRemove }: { file: StagedThemeFile; onRemove: () => void }) {
@@ -225,7 +227,7 @@ function StagedThemeRow({ file, onRemove }: { file: StagedThemeFile; onRemove: (
   const { theme } = file;
   const removeButton = (
     <Button
-      aria-label={gt("Remove {name}", { name: file.fileName })}
+      aria-label={gt`Remove ${{ name: file.fileName }}`}
       onClick={onRemove}
       size="icon-xs"
       variant="ghost-muted"
@@ -262,7 +264,7 @@ function StagedThemeRow({ file, onRemove }: { file: StagedThemeFile; onRemove: (
         <p className="truncate text-muted-foreground text-meta">{file.fileName}</p>
       </div>
       <Badge size="lg" variant={installed ? "unavailable" : "secondary"}>
-        {installed ? gt("Already installed") : gt("Theme file")}
+        {installed ? gt`Already installed` : gt`Theme file`}
       </Badge>
       {removeButton}
     </li>
@@ -456,7 +458,7 @@ function ThemeImportBody({
         try {
           entries.push({ theme: parseThemeText(json), sourceName: jsonSource ?? undefined });
         } catch (cause) {
-          jsonError = cause instanceof Error ? cause.message : gt("That theme file is invalid.");
+          jsonError = cause instanceof Error ? cause.message : gt`That theme file is invalid.`;
         }
       }
     }
@@ -464,6 +466,8 @@ function ThemeImportBody({
     return {
       themes,
       jsonError,
+      // A copy is named after its file only when it is the one theme being added.
+      soleSourceName: entries.length === 1 ? (entries[0]!.sourceName ?? null) : null,
       newCount: themes.filter((theme) => !isInstalledTheme(theme)).length,
     };
   })();
@@ -492,7 +496,7 @@ function ThemeImportBody({
         );
       } catch (cause) {
         failures.push(
-          `${theme.label}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt("failed", { $context: "theme import result" })}`,
+          `${theme.label}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt({ context: "theme import result" })`failed`}`,
         );
       }
     }
@@ -528,7 +532,7 @@ function ThemeImportBody({
           try {
             removeCustomTheme(installedTheme.id);
           } catch {}
-          setError(gt("Theme added, but it could not be selected. Try again."));
+          setError(gt`Theme added, but it could not be selected. Try again.`);
           return;
         }
         onClose();
@@ -536,7 +540,7 @@ function ThemeImportBody({
         setError(
           cause instanceof Error
             ? (thrownErrorMessage(cause, m) ?? cause.message)
-            : gt("That theme file is invalid."),
+            : gt`That theme file is invalid.`,
         );
       }
       return;
@@ -548,20 +552,16 @@ function ThemeImportBody({
         installed.push(installCustomTheme(theme));
       } catch (cause) {
         failures.push(
-          `${theme.label}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt("could not install")}`,
+          `${theme.label}: ${cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : gt`could not install`}`,
         );
       }
     }
     if (installed.length > 0) onImportedMany(installed, { updated: false });
     setError(failures.length > 0 ? failures.join("; ") : null);
     if (conflicting.length > 0) {
-      setConflictFileName(
-        conflicting.length === 1 && pending.themes.length === 1 ? jsonSource : null,
-      );
+      setConflictFileName(conflicting.length === 1 ? pending.soleSourceName : null);
       setConflicts(conflicting);
-    } else if (installed.length > 0 && failures.length === 0) {
-      onClose();
-    }
+    } else if (installed.length > 0 && failures.length === 0) onClose();
   };
 
   const dropHandlers = {
@@ -595,18 +595,21 @@ function ThemeImportBody({
   const invalidCount = staged.filter((file) => !file.theme).length;
   const footerNote = [
     pending.newCount > 0
-      ? gt("{count, plural, one {{count} new theme} other {{count} new themes}}", {
-          count: pending.newCount,
-        })
+      ? gt`${plural(
+          { count: pending.newCount },
+          {
+            one: part`${{ count: pending.newCount }} new theme`,
+            other: part`${{ count: pending.newCount }} new themes`,
+          },
+        )}`
       : null,
     installedCount > 0
-      ? gt("{count} already installed", {
-          count: installedCount,
-          $context: "theme files that are already installed",
-        })
+      ? gt({
+          context: "theme files that are already installed",
+        })`${{ count: installedCount }} already installed`
       : null,
     invalidCount > 0
-      ? gt("{count} invalid", { count: invalidCount, $context: "theme files that failed to parse" })
+      ? gt({ context: "theme files that failed to parse" })`${{ count: invalidCount }} invalid`
       : null,
   ].filter((note) => note !== null);
 
@@ -640,10 +643,10 @@ function ThemeImportBody({
               {...dropHandlers}
             >
               <FileUpIcon className="size-5 text-muted-foreground" />
-              <p className="text-label">{gt("Drop T3 Code or VS Code .json files")}</p>
+              <p className="text-label">{gt`Drop T3 Code or VS Code .json files`}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button disabled={isReading} size="sm" variant="secondary" onClick={openFilePicker}>
-                  {isReading ? gt("Reading…") : gt("Choose files")}
+                  {isReading ? gt`Reading…` : gt`Choose files`}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={openSearch}>
                   <SearchIcon />

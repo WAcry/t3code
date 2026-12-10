@@ -6,6 +6,7 @@ import {
   type ServerProvider,
   TextGeneratorConfig,
   type TextGeneratorModel,
+  type TextGeneratorUpdate,
 } from "@t3tools/contracts";
 import { pickModelSelection } from "@t3tools/shared/model";
 import { AsyncResult } from "effect/reactivity";
@@ -13,9 +14,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MoreVertical, PenLineIcon, PlusIcon, ServerIcon } from "lucide-react";
 import { useId, useState } from "react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useServerConfigs } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import {
   checkTextGeneratorConfig,
   rereadTextGeneratorModels,
@@ -89,6 +93,8 @@ export function TextGeneratorsSettings({
   const messages = useMessages();
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const acceptsUpdates =
+    useServerConfigs().get(environmentId)?.environment.capabilities.textGeneratorUpdates === true;
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<ProviderInstanceId | null>(null);
   const [viewing, setViewing] = useState<Saved | null>(null);
@@ -114,10 +120,8 @@ export function TextGeneratorsSettings({
           <div className="py-8">
             <SettingsEmptyState
               icon={<PenLineIcon />}
-              title={gt("No text generators yet")}
-              description={gt(
-                "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.",
-              )}
+              title={gt`No text generators yet`}
+              description={gt`Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.`}
             />
           </div>
         ) : null}
@@ -138,7 +142,7 @@ export function TextGeneratorsSettings({
               status={
                 config.enabled ? null : (
                   <Badge variant="unavailable">
-                    {gt("Off", { $context: "text generator disabled" })}
+                    {gt({ context: "text generator disabled" })`Off`}
                   </Badge>
                 )
               }
@@ -151,7 +155,7 @@ export function TextGeneratorsSettings({
                           <Button
                             size="icon-sm"
                             variant="ghost-muted"
-                            aria-label={gt("More actions for {name}", { name })}
+                            aria-label={gt`More actions for ${{ name }}`}
                           />
                         }
                       >
@@ -177,7 +181,7 @@ export function TextGeneratorsSettings({
                       onCheckedChange={(enabled) =>
                         updateSettings({ textGenerators: { [id]: { ...config, enabled } } })
                       }
-                      aria-label={gt("Enable {name}", { name })}
+                      aria-label={gt`Enable ${{ name }}`}
                     />
                   </div>
                 )
@@ -190,11 +194,17 @@ export function TextGeneratorsSettings({
         <TextGeneratorWizard
           environmentId={environmentId}
           editing={editing}
+          generators={settings.textGenerators}
           providers={providers}
           onClose={() => setEditing(null)}
-          onSave={(id, config) =>
+          onSave={(id, entry) =>
             updateSettings(
-              { textGenerators: { [id]: config } },
+              // Older servers reject `{ update }`; they keep the plain upsert they always took.
+              {
+                textGenerators: {
+                  [id]: "update" in entry && !acceptsUpdates ? entry.update : entry,
+                },
+              },
               { onSaved: () => rereadTextGeneratorModels(environmentId, id) },
             )
           }
@@ -252,7 +262,7 @@ export function TextGeneratorsSettings({
   );
 }
 
-const STEPS = [msg("Connect", { $context: "wizard step" }), msg("Use it")] as const;
+const STEPS = [msg({ context: "wizard step" })`Connect`, msg("Use it")] as const;
 
 /** Text tasks a generator can write, in the order the settings pages show them. */
 const TASKS = [
@@ -272,6 +282,7 @@ const TASKS = [
 function TextGeneratorWizard({
   environmentId,
   editing,
+  generators,
   providers,
   onClose,
   onSave,
@@ -279,9 +290,13 @@ function TextGeneratorWizard({
 }: {
   readonly environmentId: EnvironmentId;
   readonly editing: Editing;
+  readonly generators: Readonly<Record<ProviderInstanceId, TextGeneratorConfig>>;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly onClose: () => void;
-  readonly onSave: (id: ProviderInstanceId, config: TextGeneratorConfig) => void;
+  readonly onSave: (
+    id: ProviderInstanceId,
+    entry: TextGeneratorConfig | TextGeneratorUpdate,
+  ) => void;
   readonly newId: (preset: TextGeneratorPreset) => ProviderInstanceId;
 }) {
   const messages = useMessages();
@@ -327,8 +342,11 @@ function TextGeneratorWizard({
     ? textGeneratorDisplayName(config.value, messages)
     : messages(preset.label);
 
+  // Another client or an agent removed the saved generator; saving would add it back.
+  const removed = savedId !== null && !Object.hasOwn(generators, savedId);
+
   const connect = async () => {
-    if (!canConnect || checking) return;
+    if (!canConnect || checking || removed) return;
     const id = savedId ?? newId(preset);
     setChecking(true);
     setCheckError(null);
@@ -339,7 +357,12 @@ function TextGeneratorWizard({
       setCheckError(result.error);
       return;
     }
-    onSave(id, config.value);
+    // A removal can land during the check, after this render read `generators`.
+    const latest = appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId));
+    if (savedId !== null && latest !== null && !Object.hasOwn(latest.textGenerators, savedId)) {
+      return;
+    }
+    onSave(id, savedId === null ? config.value : { update: config.value });
     setSavedId(id);
     setModelCount(result.models.length);
     setStep(1);
@@ -356,12 +379,10 @@ function TextGeneratorWizard({
         <WizardHeader
           title={
             existing
-              ? gt("Edit {name}", { name: textGeneratorDisplayName(existing, messages) })
-              : gt("Add a text generator")
+              ? gt`Edit ${{ name: textGeneratorDisplayName(existing, messages) }}`
+              : gt`Add a text generator`
           }
-          description={gt(
-            "Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.",
-          )}
+          description={gt`Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.`}
         >
           <WizardSteps
             steps={STEPS.map((step) => messages(step))}
@@ -387,7 +408,7 @@ function TextGeneratorWizard({
                       <T>Service</T>
                     </span>
                     <ToggleGroup
-                      aria-label={gt("Service")}
+                      aria-label={gt`Service`}
                       variant="outline"
                       size="tile"
                       detached
@@ -421,7 +442,7 @@ function TextGeneratorWizard({
                                 : "text-body text-muted-foreground"
                             }
                           >
-                            {candidate.id === "custom" ? gt("Custom") : candidate.label}
+                            {candidate.id === "custom" ? gt`Custom` : candidate.label}
                           </span>
                         </Toggle>
                       ))}
@@ -448,11 +469,11 @@ function TextGeneratorWizard({
                 ) : null}
                 <div className="grid gap-1.5">
                   <Label htmlFor="text-generator-key">
-                    {keyRequired ? gt("API key") : gt("API key (optional)")}
+                    {keyRequired ? gt`API key` : gt`API key (optional)`}
                   </Label>
                   <SecretSourceInput
                     id="text-generator-key"
-                    aria-label={gt("API key")}
+                    aria-label={gt`API key`}
                     value={keyDraft}
                     configured={storedKey !== ""}
                     sources={secretSources}
@@ -475,23 +496,31 @@ function TextGeneratorWizard({
                       existing !== null
                         ? textGeneratorDisplayName(existing, messages)
                         : preset.id === "custom"
-                          ? gt("e.g. My local model")
+                          ? gt`e.g. My local model`
                           : messages(preset.label)
                     }
                     value={label}
                     onChange={(event) => setLabel(event.target.value)}
                   />
                 </div>
+                {removed ? (
+                  <Alert variant="error">
+                    <T>This text generator no longer exists.</T>
+                  </Alert>
+                ) : null}
                 {checkError ? <Alert variant="error">{checkError}</Alert> : null}
               </fieldset>
             </form>
           ) : (
             <div className="grid gap-4">
               <p className="text-body text-muted-foreground">
-                {gt(
-                  "{count, plural, one {{name} is connected and lists {count} model. Switch any of these to it, or keep what they use now.} other {{name} is connected and lists {count} models. Switch any of these to it, or keep what they use now.}}",
-                  { name, count: modelCount },
-                )}
+                {gt`${plural(
+                  { count: modelCount },
+                  {
+                    one: part`${{ name }} is connected and lists ${{ count: modelCount }} model. Switch any of these to it, or keep what they use now.`,
+                    other: part`${{ name }} is connected and lists ${{ count: modelCount }} models. Switch any of these to it, or keep what they use now.`,
+                  },
+                )}`}
               </p>
               {/* One grid for all rows, so pickers and Test buttons line up in columns. */}
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-4">
@@ -522,9 +551,9 @@ function TextGeneratorWizard({
               <Button variant="secondary" onClick={onClose}>
                 <T>Cancel</T>
               </Button>
-              <Button type="submit" form={formId} disabled={!canConnect || checking}>
+              <Button type="submit" form={formId} disabled={!canConnect || checking || removed}>
                 {checking ? <Spinner /> : null}
-                {checking ? gt("Connecting") : existing ? gt("Save and continue") : gt("Connect")}
+                {checking ? gt`Connecting` : existing ? gt`Save and continue` : gt`Connect`}
               </Button>
             </>
           ) : (
@@ -669,8 +698,8 @@ function TextGeneratorModelList({
           type="text"
           role="searchbox"
           enterKeyHint="search"
-          placeholder={gt("Search models")}
-          aria-label={gt("Search models")}
+          placeholder={gt`Search models`}
+          aria-label={gt`Search models`}
           autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -690,7 +719,7 @@ function TextGeneratorModelList({
             <T>No models match.</T>
           </p>
         ) : (
-          <ul aria-label={gt("Models")} className="divide-y divide-divider">
+          <ul aria-label={gt`Models`} className="divide-y divide-divider">
             {shown.map((model) => (
               <li key={model.id} className="grid min-w-0 px-3 py-2 text-body">
                 <span className="truncate">{model.name}</span>
@@ -730,7 +759,7 @@ function TextGeneratorModelsDialog({
     if ("error" in outcome) {
       toastManager.add({
         type: "error",
-        title: gt("Couldn't load {name} models", { name }),
+        title: gt`Couldn't load ${{ name }} models`,
         description: outcome.error,
       });
     }
@@ -746,16 +775,19 @@ function TextGeneratorModelsDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{gt("{name} models", { name })}</DialogTitle>
+          <DialogTitle>{gt`${{ name }} models`}</DialogTitle>
           <DialogDescription>
             {models === null
               ? error
-                ? gt("The model list couldn't load.")
-                : gt("Loading the model list.")
-              : gt(
-                  "{count, plural, one {{count} model available. Pick one in a text generation model picker.} other {{count} models available. Pick one in a text generation model picker.}}",
+                ? gt`The model list couldn't load.`
+                : gt`Loading the model list.`
+              : gt`${plural(
                   { count: models.length },
-                )}
+                  {
+                    one: part`${{ count: models.length }} model available. Pick one in a text generation model picker.`,
+                    other: part`${{ count: models.length }} models available. Pick one in a text generation model picker.`,
+                  },
+                )}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

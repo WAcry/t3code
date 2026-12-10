@@ -44,17 +44,6 @@ fragment PullRequestSummaryFields on PullRequest {
   }
 }
 
-fragment PullRequestStackFields on PullRequest {
-  stack {
-    number
-    size
-    baseRefName
-  }
-  stackEntry {
-    position
-  }
-}
-
 query PullRequestSummary($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -63,11 +52,19 @@ query PullRequestSummary($owner: String!, $name: String!, $number: Int!) {
   }
 }
 
+# github.com only: Enterprise Server has no pull request stacks.
 query PullRequestSummaryWithStacks($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       ...PullRequestSummaryFields
-      ...PullRequestStackFields
+      stack {
+        number
+        size
+        baseRefName
+      }
+      stackEntry {
+        position
+      }
     }
   }
 }
@@ -84,7 +81,14 @@ query PullRequestStats($owner: String!, $name: String!, $number: Int!) {
 query PullRequestStackMembership($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      ...PullRequestStackFields
+      stack {
+        number
+        size
+        baseRefName
+      }
+      stackEntry {
+        position
+      }
     }
   }
 }
