@@ -2779,7 +2779,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           model: "gpt-5.4",
           threadSource: "user",
           config: {
-            "tools.update_plan.enabled": true,
+            "tools.update_plan.enabled": false,
             mcp_optional_startup_grace_ms: 10_000,
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
@@ -4813,7 +4813,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               params: {
                 threadId: nativeThreadId,
                 excludeTurns: true,
-                config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+                config: {
+                  ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                  "tools.update_plan.enabled": false,
+                },
               },
             },
           },
