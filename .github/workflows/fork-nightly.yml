@@ -159,11 +159,13 @@ jobs:
       - name: Test workspace panes
         run: vp run --filter @t3tools/web test src/layout/
 
-      - name: Test portable handoffs and reading referenced threads
+      - name: Test agent tools, context handoffs, and reading referenced threads
         run: |
           vp run --filter t3 test \
+            src/provider/AgentContextBudget.test.ts \
             src/orchestration-v2/ContextHandoffBudget.test.ts \
-            src/orchestration-v2/testkit/ProviderSwitch.integration.test.ts \
+            src/orchestration-v2/ContextHandoffService.test.ts \
+            src/orchestration-v2/ProviderSwitchService.test.ts \
             src/mcp/OrchestratorMcpService.activity.test.ts
           vp run --filter @t3tools/shared test src/composerContextReferences.test.ts
 

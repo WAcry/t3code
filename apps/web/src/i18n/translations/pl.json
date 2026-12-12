@@ -7187,7 +7187,6 @@
   "0a11016604287688": "Znajdź na stronie w przeglądarce",
   "1e4799a24780496c": "Skopiuj link do promptu",
   "e7c030ee935e6eff": "Skopiuj link do promptu z repo i modelem",
-  "39314babd17a059d": "Skopiuj link do PR",
   "646a8bc95b317f8c": "Skopiuj wątek",
   "a9d175e987c826db": "Powiąż pull request z wątkiem",
   "521642b9445bb6f1": "Pokaż powiązane elementy",
@@ -9148,6 +9147,7 @@
   "5c6a6009aedbf1d0": "Zaznacz wszystko",
   "24c98c5086b8e76e": "Odznacz wszystko",
   "bbc5a6605d82655d": [["status"], ": ", ["title"]],
+  "d5fee41d56b41893": "Fragment pliku",
   "ebabfd5ade14ab44": "Komentarz przeglądu",
   "46514921584caa25": [
     [
@@ -9336,13 +9336,10 @@
   "9d28d58651b90271": "Oznacz jako nieprzeczytane",
   "37217296b2d03faf": "Przenieś do projektu…",
   "73b1134b02efda15": "Kontynuuj na innym komputerze…",
-  "c3f232dde5df8094": "Pokaż wszystkie projekty",
-  "25d4455656910848": "Pokaż tylko ten projekt",
   "be9c6f9e4e9bd781": "Przekształć w projekt",
   "662e3aee2fab6995": "Zachowanie automatycznego dokańczania",
   "b342eb56e62beedd": "Zgodnie z ustawieniami",
   "8f769eaef1b7d7e8": "Nigdy",
-  "1f8bf7d711574275": "Wątek",
   "53f81ff92ff07943": "Identyfikator wątku",
   "875235e18aff9e7e": "Zarchiwizuj wątek",
   "22cdd22bba830acc": "Usuń",
@@ -10404,6 +10401,9 @@
   "392f151cfaf9c7cc": "Enter zapisuje komentarz do cytatu; Command/Ctrl+Enter zapisuje i wysyła; Shift+Enter tworzy nową linię.",
   "719979312f837062": "Dodaj opcjonalny komentarz...",
   "5faaba2f94d48413": "Skróć komentarz",
+  "49e356fb6a8bc6f1": ["Zapisz w polu wiadomości (", ["shortcut"], ")"],
+  "b667ece21d884a48": ["Zapisz i wyślij (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Wyślij",
   "55ea4384a5bea291": "Zapisz",
   "f4238bce6dd83f34": [
     "Komentarze mogą zawierać do",
@@ -10506,14 +10506,6 @@
   "d9b8c5ec4a64bf9a": ["Pokaż terminal (", ["shortcut"], ")"],
   "e4ed2d349bddd9a5": "Pokaż terminal",
   "b0e84e35de44a0c3": "Terminal",
-  "618698958b0620de": [
-    "Rozpoczęty przez agenta na ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " przez powiązane środowisko."
-  ],
   "01b498bc46bc79d1": ["Podgląd ", ["name"]],
   "8efcc803cb1c777c": "Podgląd obrazu",
   "83d23a73a0803165": "Dźwięk niedostępny",
@@ -10607,8 +10599,6 @@
   "9b58ae686ab3c847": "Brak pasujących plików lub folderów.",
   "c073826b4a985c97": "Brak pasującego polecenia.",
   "a2b67059b7710346": "Nawiguj",
-  "59bebe4e64af7a9b": "Uruchom",
-  "1f3aa30bfb8f2eb1": "Wstaw",
   "4d6e99a8f2d89906": "Otwórz ustawienia dostawcy",
   "4a2910e1cc245da8": "Brak dostępnego dostawcy",
   "bfe31dadc9126bc6": "Clipboard API jest niedostępne podczas kopiowania identyfikatora wątku opinii Codex.",
@@ -13669,6 +13659,7 @@
   "3c36a7c887389a2b": "Nie udało się przechwycić zrzutu ekranu. Spróbuj ponownie.",
   "d42b8c628ac8a27d": "Nieoczekiwana odpowiedź Androida na polecenie złożenia.",
   "c586847a4804bd0e": ["Polecenie złożenia nie powiodło się (", ["status"], ")."],
+  "1d693f240f41851d": "Cytuj",
   "52f17e7a92558d3d": "W kompozytorze",
   "c4e15c1bb404f2cd": "Gotowe",
   "f3722f25e8b86480": "Usuń komentarz",
@@ -13961,6 +13952,9 @@
     },
     ". Sprawdź ścieżkę linku lub znajdź plik w Plikach."
   ],
+  "dcb66ca96253d444": "Zacytuj zaznaczenie w kompozytorze",
+  "d1e9fedec3944e77": "Skomentuj zaznaczenie",
+  "742ebcf8df19d4d8": "Skomentuj",
   "a88409ec4e4a99a3": "Nie udało się wczytać czcionki.",
   "e57f07999371a29c": "Podglądy czcionek są ograniczone do 10 MB.",
   "2e6b284aee404f34": "Czcionka jest niedostępna.",
@@ -18053,7 +18047,6 @@
   "13488d9b83ff07dc": "Udostępnij",
   "be77eeb30301c795": "Kopiuj kod",
   "5adbfd44f824ee4e": "Można dotrzeć do tego komputera przez",
-  "8da0cf9e4d783da6": "Kopiuj tylko kod",
   "ee9a4237b04b3cf5": "Brak kodu QR dla tego punktu końcowego. Inne urządzenie skanujące link pętli zwrotnej wybrałoby samo siebie; zamiast tego skopiuj adres URL do użycia na tym komputerze.",
   "415be9664d98e332": "To urządzenie",
   "ee9249732796c1e0": "Użyj w innej aplikacji (MCP)",
@@ -18102,7 +18095,6 @@
   "e05df18a60c4310e": "Wspólne zasady",
   "1a242d5421628927": "Kontroluje, czy praca w tle może się wykonywać po uruchomieniu subskrybowanego interwału.",
   "77fdf9a4e5c0285d": "Odświeżaj stan zdalnych gałęzi w tle.",
-  "a28418c4fb8f07c2": "sekundy",
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
   "bae66b38e31db722": "Odświeżaj dostępność dostawców, wersje i stan uwierzytelniania. Aktualizacje katalogu modeli następują po sprawdzeniach aktualizacji dostawcy.",
   "4105164e21ea3baf": "Monitor zasilania hosta",
@@ -19607,7 +19599,6 @@
   "3c716c5afe54d002": "Edytuj ostatnią wiadomość z kolejki",
   "b852693338a22c42": "Poprzedni wątek",
   "b9064e54c3136ab4": "Następny wątek",
-  "93f02db27510f3b2": "Skopiuj link do pull requesta lub wątku",
   "b05d53f2d5707e4f": "Cofnij ostatnią akcję wątku",
   "d060e58d4df2e285": "Commit i push",
   "77e088ca747bb79e": "Następna karta",
@@ -19733,16 +19724,6 @@
       "c": "Udostępnianie i dostęp"
     },
     ". Wyłączenie kończy wszystkie linki gości."
-  ],
-  "bff0033ea41eb38e": [
-    "Pozwól agentom tutaj pracować na Twoich innych komputerach i odwrotnie. Włącz to osobno na każdym komputerze, po czym powiąż je w",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Połączenia"
-    },
-    ". Dopóki jest wyłączone, przez powiązanie nic nowego się nie uruchamia; działające zadania kończą się."
   ],
   "ce6a3933a976ac7e": [
     "Pozwól panelowi urządzeń dzierżawić symulatory i emulatory z Twojej własnej",
@@ -20907,11 +20888,11 @@
   "6c58d7f5133ae3a8": "Zacznij od przykładu",
   "b4a448c0c71dc178": "Jak działa przebieg",
   "007a765ab70443ef": "Według harmonogramu",
-  "ff3685896aa14cdf": "Zadanie startuje o swojej godzinie, nawet gdy okno jest zamknięte.",
+  "6f761b53152a16a0": "Zadanie startuje o swojej godzinie, o ile środowisko jest uruchomione.",
   "f7f0a9d69c94e53c": "W swoim workspace",
   "97a623ff8f124677": "Checkout projektu lub nowy worktree, z wybranym modelem.",
   "c5883735186dbe90": "Jako wątek",
-  "ca2e110048ce5fa7": "Pojawia się na pasku bocznym oznaczone jako Zaplanowane, jak każdy inny przebieg.",
+  "f280632a884eba1f": "Pojawia się na pasku bocznym jako wątek, jak każdy inny przebieg.",
   "5c31830a0107114a": ["Usunąć „", ["title"], "”?"],
   "916cac37cfe13e64": "Tego nie można cofnąć.",
   "b0526919863fa87e": "Nie udało się zaktualizować zaplanowanego zadania",
@@ -22951,8 +22932,6 @@
   "d6680863aecd5aad": "Zbalansowana dokładność i szybkość dla wybranych języków na benchmarkach referencyjnych Handy.",
   "99c5bc662e896a52": "Szybszy niż Zalecane na tym poziomie referencyjnym, z użyteczną dokładnością.",
   "56f4cf580fe3fccc": "Wyższa dokładność z dłuższym budżetem przetwarzania referencyjnego dla wybranych języków.",
-  "842f60f1e7756e7f": "Podgląd na żywo",
-  "a7e74fc6f2e96237": "Pokazuje słowa w Twoim szkicu w trakcie mówienia, zanim nagranie się skończy.",
   "0e49a875f4e8853c": "Tłumacz",
   "e8ec4ed1bb30bb41": "Potrafi pisać tekst po angielsku z mowy w innym języku. Włącz Tłumacz na angielski, aby tego używać.",
   "d7a188a723ac7d5a": [
@@ -22991,7 +22970,6 @@
   "cb68cc443bde7c35": "Użyj osobnego modelu czyszczenia",
   "75449ad90d0c0de2": "Nie udało się wczytać modeli transkrypcji",
   "ab732b0fa2fbcd09": "Transkrypcja na bieżąco",
-  "ee06631d954671d1": "Transkrybuje w trakcie nagrywania. Wyłącz, aby transkrybować po zatrzymaniu, co może pomóc, gdy transkrypcja na żywo nie nadąża.",
   "8fa4062d32019264": "Ten model nie obsługuje natywnego streamowania.",
   "4bf3d831ca39ec14": "Sprzęt",
   "35ed9ff75aeec07f": "Auto używa GPU środowiska, gdy je ma.",
@@ -23032,7 +23010,6 @@
   "170505c0489f4421": "Zamknij test modelu",
   "a836a4f621b15434": "Apple Speech (niedostępne)",
   "f08f50f15e5fb4d4": "Zarządzaj kluczem",
-  "84f46bbfb6d142e3": "Wejście",
   "c24ee4d1a8a1787a": "Wejście głosowe używa pierwszego połączonego mikrofonu z tej listy.",
   "6b881c141776e1a9": "Skrót dyktowania",
   "e8cf331376ab432d": "Tryb skrótu dyktowania",
@@ -23340,10 +23317,8 @@
   "c5fe746ec731243f": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator mowa ogłaszaj czytaj na głos wiadomości aktywność kroki",
   "6a6e92b79568d715": "dostępność a11y czytnik ekranu nvda jaws voiceover orca narrator tytuł okna tytuł karty alt tab pasek zadań status wątku kolejność praca zatwierdzenie",
   "88a0f175a2ee5030": "beta udostępnianie gość zaproszenie link współpracownik oglądaj t3 connect tunel",
-  "5100b41c18d510a4": "beta link inna maszyna vps peer agenci praca tam deleguj",
   "250a9fc4b7e8bbda": "beta przepływ pracy trwałe uruchomienia automatyzacja kroki harmonogram webhook folder",
   "ad9c3407cab83d7a": "workflow przepływ pracy historia retencja usuwanie stare pominięte uruchomienia webhook",
-  "7e4e0b984dd8e00d": "beta tab autouzupełnianie przewiduj następną wiadomość claude codex tekst widmo",
   "6c09c8eca7fa5da8": "Host urządzeń Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack symulator emulator ios android pula dzierżawa brama",
   "53893f6abff70b43": "beta szybki worktree checkout klon apfs copy-on-write pamięć podręczna macos szybkość",
@@ -25346,7 +25321,6 @@
   "2623428ac6566efa": [["count"], " godz."],
   "0494da6b334ce1dc": [["count"], " dni"],
   "99176868269d7231": "Więcej",
-  "d45dc451f6f567a2": "Uporządkuj",
   "768276567a03861e": "Dokończ",
   "9d8419ae066f8832": "Zmień kolejność",
   "a0e3354bdf2fe7d5": "Przypnij",
@@ -25653,11 +25627,11 @@
   "e66a7be3b25ae8b9": "Customize permissions",
   "3e3b7d420e31bd65": ["Scale: 0–", ["max"], "%"],
   "5eb60a2950bb0967": "CPU average & peak",
-  "53504c3ce6a2d7d3": "Default actions",
-  "863dde9b86f04626": "Inherited by every project on this environment unless overridden.",
+  "53504c3ce6a2d7d3": "Domyślne akcje",
+  "863dde9b86f04626": "Dziedziczy je każdy projekt w tym środowisku, chyba że je nadpisze.",
   "4ff06f666ff94b22": "Different default actions across environments",
   "03e4c00ee227b46d": "Narrow the selection above to one environment to edit its list. Adding an action here adds it to every selected environment.",
-  "eafd7a8385a152ce": "Runs in each project's checkout or worktree, with an optional shortcut.",
+  "eafd7a8385a152ce": "Działa w checkoucie lub worktree każdego projektu, z opcjonalnym skrótem.",
   "497f922ae69a05a5": ["Peak CPU ", ["cpu"], "%"],
   "353f746c318930d5": ["Peak I/O ", ["io"]],
   "e91f0a573bf74809": "Sign in to a supported provider to view subscription limits here.",
@@ -26100,7 +26074,6 @@
   "42b160509203f90d": "Pokaż okno",
   "4e4aef4304d3d46b": "Wróć do głównego okna",
   "fdce7a834dd0dc4e": "Otwórz w osobnym oknie",
-  "3c308ae0ad70a2b1": "Kliknij wątek prawym przyciskiem myszy, aby otworzyć go w osobnym oknie.",
   "d5955ff43dc976f4": "Osobne okna wątków",
   "0419a86dcbff1088": "beta popout odłącz pływające osobne wątek okno",
   "e777e0b0e69bb860": "API schowka jest niedostępne podczas kopiowania szczegółów błędu.",
@@ -26261,5 +26234,392 @@
   ],
   "ab87d14b862648c5": "Ten generator tekstu już nie istnieje.",
   "2bebb2c9c65ced7b": "T3 Code nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
+  "cfbdf75fdb0c8102": "Własny frontend",
+  "3fe91fa543770231": "Konfiguruj…",
+  "a348c948219c6dbf": "Przywróć wbudowany frontend",
+  "8c69f419ff059fe7": "Polecenie zakończone",
+  "40965ed980963a80": "Polecenie nie powiodło się",
+  "865655b5f255f53b": "Polecenie zatrzymane",
+  "230fe4d92067407b": "Polecenie zgłosiło zmiany",
+  "30516258a60a34f6": "Subagent zakończył pracę",
+  "f852c4e299412e40": "Subagent nie powiódł się",
+  "72a8acfb89c2dfbd": "Subagent zatrzymany",
+  "fa0b43fc395bdce8": "Subagent zgłosił zmiany",
+  "5edd8733aed992d3": "Zadanie oddelegowane zakończone",
+  "9db8ec1ad87ac3da": "Zadanie oddelegowane nie powiodło się",
+  "f7a877edf1ebd0f3": "Zadanie oddelegowane zatrzymane",
+  "2f3fe4973eeb2a34": "Zadanie oddelegowane ma pytanie",
+  "e0300aabc59c2d52": "Monitor zakończony",
+  "611e3d1918946fc3": "Monitor nie powiódł się",
+  "966c69237056c9b3": "Monitor zatrzymany",
+  "83a85939b721506b": "Monitor zgłosił zmiany",
+  "3beca2f01c02fa33": "Zadanie w tle zakończone",
+  "a75c86832c0b4e14": "Zadanie w tle zatrzymane",
+  "7b3b3f1955015af3": "Zadanie w tle zgłosiło zmiany",
+  "359ba545c57e988e": ["kod wyjścia ", ["code"]],
+  "5a7748634bb1d668": "pull request",
+  "0f383e3376d7de0b": ["Sprawdzanie dostępu na ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " jest wyłączone w tej aplikacji."],
+  "99cddd640ca89e9f": "Włącz je, aby połączyć bez kodu parowania.",
+  "36f90da0385c22bf": ["Łączenie z ", ["target"], "…"],
+  "a225a064cdcfc41a": ["Urządzenie nie zostało jeszcze zatwierdzone na ", ["target"], "."],
+  "9a0dec0467a9d35e": ["Nie udało się połączyć z ", ["target"], "."],
+  "308d0f4d21435be5": [["target"], " nie jest online w T3 Code."],
+  "8b02d3cdb4d6ac64": "Uruchom tam T3 Code, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "c58b93a7d1fc5b54": "Zgłoszenie",
+  "0105dde41a49394c": [
+    "API schowka jest niedostępne podczas kopiowania linku do ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ]
+  ],
+  "107f6f2346d8a602": [
+    "Nie udało się skopiować linku do ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " do schowka."
+  ],
+  "ade31d8f3cd4a6ba": [
+    "Kopiuj link ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "żądania zmiany",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Skopiowano link ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "żądania zmiany",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
+  "11e0375b8134ab22": "Skopiowano ścieżkę pliku",
+  "b8cf40695721fb68": "Nie udało się skopiować ścieżki pliku",
+  "2eb72a7acdbc040b": "Interfejs API schowka jest niedostępny podczas kopiowania adresu URL przeglądarki.",
+  "1ea98fb1513b6a6b": "Nie udało się skopiować adresu URL przeglądarki do schowka.",
+  "59cd571af059f811": "Kopiuj URL przeglądarki",
+  "c0f31b9d40b4aa85": "Skopiowano URL przeglądarki",
+  "d5b4e63a37c269b0": "Nie udało się skopiować URL przeglądarki",
+  "b05ae817465ddd3d": "Interfejs API schowka jest niedostępny podczas kopiowania linku zgłoszenia.",
+  "8b6b2e00da0850df": "Nie udało się skopiować linku zgłoszenia do schowka.",
+  "00db45070352eb0e": "Kopiuj link zgłoszenia",
+  "c1239f4991e5cfc4": "Skopiowano link zgłoszenia",
+  "6e4585dde54a2de5": "Nie udało się skopiować linku zgłoszenia",
+  "05194d9cc16021dc": "Interfejs API schowka jest niedostępny podczas kopiowania ścieżki folderu.",
+  "d5e3da8fe4351191": "Nie udało się skopiować ścieżki folderu do schowka.",
+  "bffc0568e5a8a02f": "Kopiuj ścieżkę folderu",
+  "0a764ad416af5d9f": "Skopiowano ścieżkę folderu",
+  "8b7fe7c0b46f87af": "Nie udało się skopiować ścieżki folderu",
+  "105692901fd804b5": "Interfejs API schowka jest niedostępny podczas kopiowania SHA commita.",
+  "6073fdce618424d0": "Nie udało się skopiować SHA commita do schowka.",
+  "2c3e0ec0fbb00819": "Kopiuj SHA commita",
+  "a045b52b2f442f74": "Skopiowano SHA commita",
+  "04e228d8ab05eeb2": "Nie udało się skopiować SHA commita",
+  "fa895ba7c209a3e5": [
+    "Twoja sesja na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie może tworzyć kodów parowania."
+  ],
+  "6a8ce5846e51d3bd": ["Wyłącz ", ["server"], " dla agentów w T3 Code"],
+  "f43fa890850a3e27": "Wyłączony",
+  "34866ffe6c166212": "Wyłącz",
+  "0bf62ec4a057e34d": "Nie udało się zalogować",
+  "32597d36fc24d5f2": "Spróbuj ponownie lub pomiń na razie.",
+  "4ce0ed431793c08c": "Zaloguj się przez Google",
+  "ac1c9d60f51adb0b": "Zaloguj się przez e-mail",
+  "02b46c0369b573ca": "Zaloguj się kluczem dostępu",
+  "edf393ff951b533a": "Witamy w T3 Code",
+  "f932a5c20cca3fa7": "Zaloguj się poniżej, aby w pełni korzystać z aplikacji",
+  "a04b8b310b86dada": "Kopiuj tylko kod",
+  "f118db00d1f20f49": "Kopiuj link do prawego panelu lub wątku",
+  "906ff163a619191c": "Użyj zamiast tego kodu parowania",
+  "c6fcc247fc1ddb08": "Przywróć domyślne ustawienie sugerowania następnego promptu",
+  "2354a8fa6832f30f": ["Włącz ponownie ", ["server"], " dla agentów w T3 Code"],
+  "6e033e6754f40bdd": "Włącz",
+  "ab997b43212e2afa": "Ten host urządzenia już nie istnieje.",
+  "d2f2aa0fd4e21fc9": "tab complete autouzupełnianie uzupełnianie przewiduj następny prompt wiadomość claude codex tekst widmo",
+  "9632291b725b9bb8": "sprawdzenia nie powiodły się",
+  "0fea61175bfe6347": "sprawdzenia zakończone powodzeniem",
+  "2cabb35678b1b97f": "sprawdzenia nadal nie przechodzą",
+  "e5c3f7d8cca5129b": "sprawdzenia wymagają zatwierdzenia",
+  "3e2785452a6cfc85": "nowe komentarze",
+  "b78c958d499e42bf": "brak zgłoszonych sprawdzeń",
+  "6be0fca214a2e67e": "konflikt scalania",
+  "56d1fee8cb62d9fd": "wymaga rebase",
+  "dd43001afe792426": "usunięto z kolejki merge",
+  "0c469b341a6b807d": "scalony",
+  "9fcc6d453293b931": "zamknięty",
+  "2bcd5a0cacc88d32": "zakończono obserwowanie",
+  "320bdfe7ab6eb6a4": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " z konfliktami"],
+        "many": [["count"], " z konfliktami"],
+        "one": [["count"], " z konfliktami"],
+        "other": [["count"], " z konfliktami"]
+      }
+    ]
+  ],
+  "e0e4f527a986ad43": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " poza kolejką merge"],
+        "many": [["count"], " poza kolejką merge"],
+        "one": [["count"], " poza kolejką merge"],
+        "other": [["count"], " poza kolejką merge"]
+      }
+    ]
+  ],
+  "c15dcae87a535c0f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " wymagają rebase"],
+        "many": [["count"], " wymaga rebase"],
+        "one": [["count"], " wymaga rebase"],
+        "other": [["count"], " wymaga rebase"]
+      }
+    ]
+  ],
+  "14863056b2bc1732": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " wymagają zatwierdzenia"],
+        "many": [["count"], " wymaga zatwierdzenia"],
+        "one": [["count"], " wymaga zatwierdzenia"],
+        "other": [["count"], " wymaga zatwierdzenia"]
+      }
+    ]
+  ],
+  "de81f5c7984b002a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " z nowymi komentarzami"],
+        "many": [["count"], " z nowymi komentarzami"],
+        "one": [["count"], " z nowymi komentarzami"],
+        "other": [["count"], " z nowymi komentarzami"]
+      }
+    ]
+  ],
+  "12a90d7e22d49e1a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " udane"],
+        "many": [["count"], " udanych"],
+        "one": [["count"], " udane"],
+        "other": [["count"], " udanych"]
+      }
+    ]
+  ],
+  "9b78833eaed47d70": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " bez sprawdzeń"],
+        "many": [["count"], " bez sprawdzeń"],
+        "one": [["count"], " bez sprawdzeń"],
+        "other": [["count"], " bez sprawdzeń"]
+      }
+    ]
+  ],
+  "f0fbd934893168da": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " scalone"],
+        "many": [["count"], " scalonych"],
+        "one": [["count"], " scalony"],
+        "other": [["count"], " scalonych"]
+      }
+    ]
+  ],
+  "fb5c5d93d3f2ea08": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " zamknięte"],
+        "many": [["count"], " zamkniętych"],
+        "one": [["count"], " zamknięty"],
+        "other": [["count"], " zamkniętych"]
+      }
+    ]
+  ],
+  "861600bdb797a6a6": ["#", ["number"], " scalony"],
+  "d68f6e461a86d8bc": ["#", ["number"], " zamknięty"],
+  "e0bba333d73131a1": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " pull requesty"],
+        "many": [["count"], " pull requestów"],
+        "one": [["count"], " pull request"],
+        "other": [["count"], " pull requestów"]
+      }
+    ]
+  ],
+  "41c31c6ea26aba37": "Organizuj",
+  "cdba86ce40c29852": "Przekaż",
+  "da60b023e109ece8": ["Załącznik obrazu, ", ["name"], ", ", ["size"], ", ", ["status"]],
+  "5d17cc8341b19ee1": "Link do wątku",
+  "f9849d33b5718e2e": "Odepnij",
+  "1d0c0c1419decff5": "Przypnij",
+  "7e902de2e09b5afc": "Wybudź",
+  "f80e32a081fb3147": "Cofnij dokończenie",
+  "aefb74928bd5de6a": "Dokończ",
+  "afa99739f00a3690": "Udostępnij gościowi…",
+  "73d28359cd450c43": "Zmień nazwę…",
+  "fcdec2506ba52c87": "Uporządkuj",
+  "4412f47232ce48f8": "Przekaż",
+  "232e5d23fb153493": "Archiwizuj",
+  "3929694003d683ca": "Usuń…",
+  "f0b5887a12663c84": "Naciśnij mikrofon, aby zacząć dyktować.",
+  "44efb3045fac788d": "Anuluj pobieranie",
+  "6926af8ef81aa40a": "Komputer stacjonarny",
+  "e29138233134f2b1": "Telefon",
+  "b496347fa0c25ab7": "Tablet",
+  "cf351d5d12aa11e4": "Bot",
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
+    ]
+  ],
+  "22061727f95c9104": "Skrypt warunku",
+  "fd57ce952a2aa416": "opcjonalnie",
+  "b751a2090c6d9411": "Uruchamia się przed każdym zaplanowanym uruchomieniem. Agent startuje tylko, gdy skrypt zakończy się kodem 0.",
+  "1f78b910c2f0f606": "Transkrypcja strumieniowa",
+  "9650fe80711554d9": "Ten model może przekształcać mowę w tekst już podczas nagrywania.",
+  "79223fd2dc2e037f": "Transkrybuje w trakcie nagrywania. W obu trybach szkic aktualizuje się dopiero po zatrzymaniu. Wyłącz, aby transkrybować po zatrzymaniu, co może pomóc, gdy transkrypcja nie nadąża.",
+  "a00f790f49e96b07": "Nie pobrano",
+  "5d91deb6e6c5cb88": "Gotowy",
+  "d659486fcc3a2f0b": [
+    "Pierwsze dyktowanie użyje ",
+    ["label"],
+    ", więc dźwięk zostaje na tym komputerze."
+  ],
+  "d72471303c3d1414": "Rozpoznawanie",
+  "6ab3d09cfcebe160": "Przeglądanie",
+  "079c938b15263152": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["shown"], " wątki z pull requestem"],
+        "many": [["shown"], " wątków z pull requestem"],
+        "one": [["shown"], " wątek z pull requestem"],
+        "other": [["shown"], " wątku z pull requestem"]
+      }
+    ]
+  ],
+  "cfabc77556534791": "Nie wykryto mowy",
+  "1957ad8996a70911": [
+    "W kolejce (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "zablokowano",
+        "mergeable": "gotowe do scalenia",
+        "other": "oczekiwanie na testy",
+        "queued": "oczekiwanie",
+        "unmergeable": "nie można scalić"
+      }
+    ],
+    ")"
+  ],
+  "7f077a6f7a5a8548": [
+    "Przygotowuj kontekst, gdy agent pracuje z ",
+    ["providers"],
+    ". W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
+  ],
+  "7ce4baaec52762dd": "Wróć do głównego okna, aby uruchomić czat boczny.",
+  "75564189a4660dd1": "Znajdź w terminalu",
+  "0a669d9783403000": "Otwórz diff",
+  "bfe8496c33b2169d": "Kompaktowanie w tle",
+  "ab8f35e31aabf233": "beta kompaktuj kompaktowanie kontekst okno kontekstu podsumowanie przerwa codex claude pi opencode",
+  "44f4b38d4af447bd": [
+    "Zaktualizuj ",
+    [
+      "providers",
+      "plural",
+      {
+        "few": [["providers"], " dostawców"],
+        "many": [["providers"], " dostawców"],
+        "one": [["providers"], " dostawcę"],
+        "other": [["providers"], " dostawców"]
+      }
+    ],
+    " na ",
+    [
+      "machines",
+      "plural",
+      {
+        "few": [["machines"], " komputerach"],
+        "many": [["machines"], " komputerach"],
+        "one": [["machines"], " komputerze"],
+        "other": [["machines"], " komputerach"]
+      }
+    ]
+  ],
+  "1fc9a5b50f2757e7": "Nie udało się otworzyć okna wątku",
+  "9bcd5d376f71671d": "Ta karta przeglądarki jest w głównym oknie",
+  "8d5cae422ef84b98": "Wróć do głównego okna, aby zobaczyć przeglądarkę",
+  "33f48a29f21532b7": "Wątek: Otwórz w osobnym oknie",
+  "4d8fc9313e363b2d": "Otwórz wątek w osobnym oknie z menu jego tytułu lub menu pod prawym przyciskiem myszy.",
+  "00965e5fc25107db": ["Przerwij (", ["shortcut"], ")"],
+  "d01cbbcbbb3545c6": "Przenieś wyżej",
+  "020d18c320e5dd3f": "Przenieś niżej",
+  "f706aecb14cff5d5": ["Wejście: ", ["tokens"], ", ", ["cached"], " z pamięci podręcznej"],
+  "4dfea773d58f15a8": ["Wejście: ", ["tokens"]],
+  "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
   "0adc79d44a986f24": "Zbieranie anonimowych danych o użytkowaniu jest wyłączone."
 }

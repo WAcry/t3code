@@ -105,6 +105,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -132,7 +133,10 @@ const EMPTY_CHILD_APPROVALS_BY_THREAD_KEY: ReadonlyMap<
 > = new Map();
 const EMPTY_CHILD_APPROVAL_THREAD_IDS: ReadonlySet<ThreadId> = new Set();
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
+import { describeWake, wakeText } from "@t3tools/client-runtime/work-log/wake";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
+  BellIcon,
   BotIcon,
   Minimize2Icon,
   CircleAlertIcon,
@@ -150,7 +154,8 @@ import {
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import { type AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import type { ShortcutMatchContext } from "~/keybindings";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
@@ -304,6 +309,7 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
@@ -456,6 +462,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
+  getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
   isWorking,
@@ -2230,6 +2237,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                     viewport={timelineViewportElement}
                     threadRef={citationThreadRef}
                     {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
+                    {...(getShortcutContext ? { getShortcutContext } : {})}
                     {...(onAskAssistantTextInSideChat
                       ? { onAskInSideChat: onAskAssistantTextInSideChat }
                       : {})}
@@ -2782,6 +2790,8 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
       ? row.failureMessage
       : row.noticeMessage;
   const limit = row.ending === "limited" && usageLimit?.runId === row.runId ? usageLimit : null;
+  const messages = useMessages();
+  const wake = row.wake ? wakeText(describeWake(row.wake.item, messages), messages) : null;
 
   return (
     <div>
@@ -2798,7 +2808,17 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           {row.ending === "failed" ? (
             <CircleAlertIcon aria-hidden className="size-3 shrink-0" />
           ) : null}
+          {wake !== null ? (
+            // Not started by a person: the wake that started it waits inside, first line.
+            <SharedTooltipTrigger
+              label={wake}
+              render={<span data-turn-wake-mark className="inline-flex shrink-0 text-icon-muted" />}
+            >
+              <BellIcon aria-hidden className="size-3" />
+            </SharedTooltipTrigger>
+          ) : null}
           <span>
+            {wake !== null ? <span className="sr-only">{`${wake}. `}</span> : null}
             {row.label}
             {error ? <span className="block text-error-foreground">{error}</span> : null}
           </span>
@@ -2834,25 +2854,36 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleAttemptFold(row.attemptId),
   );
+  const reasonId = useId();
 
   return (
     <div>
-      <div className={WORKING_BAR_CLASS_NAME}>
+      <div
+        className={cn(
+          WORKING_BAR_CLASS_NAME,
+          // The error line can outgrow a narrow lane: let the toggle wrap and the bar grow, caret in view.
+          error &&
+            "h-auto min-h-8 py-1 [&>button]:min-w-0 [&>button]:shrink [&>button]:whitespace-normal",
+        )}
+      >
         <WorkFoldToggle
           togglable
           expanded={row.expanded}
           data-superseded-attempt-id={row.attemptId}
           onClick={toggle}
           aria-busy={loading}
+          aria-describedby={error ? undefined : reasonId}
         >
           <span>
             {row.label}
             {error ? <span className="block text-error-foreground">{error}</span> : null}
           </span>
         </WorkFoldToggle>
-        <span className="text-meta text-muted-foreground">
-          <T>Cut off by a steer</T>
-        </span>
+        {error ? null : (
+          <span id={reasonId} className="text-meta text-muted-foreground">
+            <T>Cut off by a steer</T>
+          </span>
+        )}
       </div>
       {loading ? <WorkHistorySkeleton /> : null}
     </div>

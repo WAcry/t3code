@@ -97,14 +97,31 @@ function ProjectIconPickerBody({
   );
   const [emoji, setEmoji] = useState(current?.kind === "emoji" ? current.emoji : "💻");
   const [query, setQuery] = useState("");
-  const [customEmoji, setCustomEmoji] = useState("");
+  const [customEmoji, setCustomEmoji] = useState(
+    current?.kind === "emoji" && !PROJECT_EMOJIS.some((option) => option.emoji === current.emoji)
+      ? current.emoji
+      : "",
+  );
 
-  const icons = filterProjectIconNames(query);
+  const savedIcon = current?.kind === "lucide" ? current.name : null;
+  const matches = filterProjectIconNames(query);
+  const pinnedIcons = query.trim()
+    ? []
+    : [...new Set([iconName, savedIcon])].filter(
+        (name): name is string => name !== null && !matches.includes(name),
+      );
+  const icons = [...pinnedIcons, ...matches];
   const selectedColorClassName = projectIconColorClassName(color);
   const monogram = letters.normalize("NFKC").trim().toUpperCase();
   const validMonogram = isValidProjectMonogram(monogram);
+  const customEmojiEntered = customEmoji.trim() !== "";
+  const invalidCustomEmoji = customEmojiEntered && firstEmoji(customEmoji) === null;
+  const emojiChosen = customEmojiEntered
+    ? !invalidCustomEmoji
+    : PROJECT_EMOJIS.some((option) => option.emoji === emoji);
+  const canSave = (mode !== "monogram" || validMonogram) && (mode !== "emoji" || emojiChosen);
   const save = () => {
-    if (mode === "monogram" && !validMonogram) return;
+    if (!canSave) return;
     onSelect(
       mode === "monogram"
         ? { kind: "monogram", text: monogram, color }
@@ -191,7 +208,7 @@ function ProjectIconPickerBody({
                         aria-label={iconLabel(name)}
                         aria-pressed={iconName === name}
                         className={cn(
-                          "flex aspect-square items-center justify-center rounded-project-icon border border-transparent outline-none hover:surface-ghost-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          "flex aspect-square items-center justify-center rounded-project-icon border border-transparent outline-none hover:surface-ghost-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:aria-pressed:outline-2 forced-colors:aria-pressed:outline-solid forced-colors:aria-pressed:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:aria-pressed:focus-visible:outline-4 forced-colors:aria-pressed:focus-visible:outline-double forced-colors:aria-pressed:focus-visible:-outline-offset-4",
                           iconName === name
                             ? "surface-raised [--surface-rim:linear-gradient(180deg,color-mix(in_srgb,currentColor_60%,transparent),color-mix(in_srgb,currentColor_20%,transparent))]"
                             : "bg-settings-icon-fill text-muted-foreground",
@@ -242,10 +259,13 @@ function ProjectIconPickerBody({
                     aria-label={m(option.label)}
                     aria-pressed={emoji === option.emoji}
                     className={cn(
-                      "flex aspect-square items-center justify-center rounded-item border border-transparent text-xl outline-none hover:surface-ghost-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      "flex aspect-square items-center justify-center rounded-item border border-transparent text-xl outline-none hover:surface-ghost-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:aria-pressed:outline-2 forced-colors:aria-pressed:outline-solid forced-colors:aria-pressed:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:aria-pressed:focus-visible:outline-4 forced-colors:aria-pressed:focus-visible:outline-double forced-colors:aria-pressed:focus-visible:-outline-offset-4",
                       emoji === option.emoji && "border-border surface-selected-soft",
                     )}
-                    onClick={() => setEmoji(option.emoji)}
+                    onClick={() => {
+                      setEmoji(option.emoji);
+                      setCustomEmoji("");
+                    }}
                   >
                     {option.emoji}
                   </button>
@@ -260,6 +280,7 @@ function ProjectIconPickerBody({
                 value={customEmoji}
                 aria-label={gt`Custom emoji`}
                 placeholder={gt`Paste an emoji`}
+                aria-invalid={invalidCustomEmoji}
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   setCustomEmoji(value);
@@ -326,7 +347,7 @@ function ProjectIconPickerBody({
           <Button variant="secondary" onClick={onClose}>
             <T>Cancel</T>
           </Button>
-          <Button onClick={save} disabled={mode === "monogram" && !validMonogram}>
+          <Button onClick={save} disabled={!canSave}>
             <T>Save</T>
           </Button>
         </span>

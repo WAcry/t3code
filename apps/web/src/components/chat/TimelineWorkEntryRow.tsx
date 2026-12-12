@@ -71,9 +71,7 @@ import { McpSignInCard } from "./McpSignInCard";
 import { ReadableErrorBody } from "./ReadableErrorBody";
 import * as DateTime from "effect/DateTime";
 import { CircleAlertIcon, ExternalLinkIcon, XIcon, RotateCcwIcon } from "lucide-react";
-import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
-import { Button, InlineButton } from "../ui/button";
-import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import { Button } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
 import { useThreadShell } from "../../state/entities";
@@ -96,6 +94,7 @@ import {
   v2ItemInspectorHasContent,
 } from "./V2ItemInspector";
 import { SubagentNotificationLink } from "./V2LifecycleRow";
+import { TimelineWakeRow } from "./TimelineWakeRow";
 import { inspectorRepeatsLabel } from "./V2ItemInspector.logic";
 
 const NO_TARGET_ENVIRONMENT = Atom.make(null);
@@ -352,11 +351,10 @@ type WorkEntryRowProps = {
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
   const item = props.workEntry.projectedItem?.item;
-  const childThreadId =
-    item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
-  if (item?.type !== "notification" || childThreadId === undefined) {
-    return <WorkEntryLogRow {...props} />;
-  }
+  if (item?.type !== "notification") return <WorkEntryLogRow {...props} />;
+  const wakeRow = <TimelineWakeRow workEntry={props.workEntry} item={item} />;
+  const childThreadId = notificationChildThreadId(item.source);
+  if (childThreadId === undefined) return wakeRow;
   const ctx = use(TimelineRowCtx);
   return (
     <SubagentNotificationLink
@@ -367,7 +365,7 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
       createdAt={props.workEntry.createdAt}
       timestampFormat={ctx.timestampFormat}
       onOpenThread={ctx.onOpenThread}
-      fallback={<WorkEntryLogRow {...props} />}
+      fallback={wakeRow}
     />
   );
 });
@@ -447,21 +445,20 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     workEntry.projectedItem?.item.type === "thread_created"
       ? workEntry.projectedItem.item
       : undefined;
-  const notifiedSubagentThreadId =
-    workEntry.projectedItem?.item.type === "notification"
-      ? notificationChildThreadId(workEntry.projectedItem.item.source)
-      : undefined;
   const groupView = use(WorkGroupViewCtx);
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
   const [expanded, setExpanded] = useState(() => expandedEntries.has(workEntry.id));
   const syncLayout = useSyncLayout();
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [labelCutOff, setLabelCutOff] = useState(false);
   const toggleExpanded = () => {
     const next = !expanded;
     if (groupView) groupView.onToggleEntry();
     else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey);
     if (next) expandedEntries.add(workEntry.id);
     else expandedEntries.delete(workEntry.id);
+    if (!next && workEntry.projectedItem?.item.type === "file_change") setLabelCutOff(false);
     setExpanded(next);
     syncLayout();
   };
@@ -492,17 +489,18 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const showWarningIndicator = workEntry.sourceActivityKind === "runtime.warning";
   const alwaysWrapLabel = hasMcpSignIn || showWarningIndicator;
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
-  const labelRef = useRef<HTMLSpanElement>(null);
-  const [labelCutOff, setLabelCutOff] = useState(false);
-  const wrapLabel = (expanded && labelOnly) || alwaysWrapLabel;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the collapsed label fits
+  // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
+  const opensFileName = expanded && item?.type === "file_change";
+  const wrapLabel = (expanded && (labelOnly || (opensFileName && labelCutOff))) || alwaysWrapLabel;
+  const selectableLabel = wrapLabel || opensFileName;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the label fits on one line
   useLayoutEffect(() => {
     const label = labelRef.current;
-    if (!label || !labelOnly || wrapLabel || !previewText) return;
+    if (!label || !(labelOnly || opensFileName) || wrapLabel || !previewText) return;
     const measure = () => setLabelCutOff(label.scrollWidth > label.clientWidth);
     measure();
     return observeResize(label, measure);
-  }, [labelOnly, wrapLabel, previewText]);
+  }, [labelOnly, opensFileName, wrapLabel, previewText]);
   if (item?.type === "approval_request") {
     return <ApprovalWorkEntryRow item={item} />;
   }
@@ -707,7 +705,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             : "text-dim-foreground",
   );
   const headingClass = showWarningIndicator
-    ? "text-foreground"
+    ? "text-label text-warning-foreground"
     : showDestructiveRowStyle
       ? "font-medium text-destructive"
       : workLogEntryIsToolLike(workEntry)
@@ -757,7 +755,25 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       data-work-entry-id={workEntry.id}
       data-v2-item-type={workEntry.projectedItem?.item.type}
       data-v2-item-visibility={workEntry.projectedItem?.visibility}
-      onClick={canExpandProjectedItem ? toggleExpanded : undefined}
+      onClick={
+        canExpandProjectedItem
+          ? (event) => {
+              const selection = selectableLabel
+                ? event.currentTarget.ownerDocument.defaultView?.getSelection()
+                : null;
+              if (
+                selection &&
+                !selection.isCollapsed &&
+                labelRef.current?.contains(selection.anchorNode) &&
+                selection.containsNode(event.target as Node, true)
+              ) {
+                event.stopPropagation();
+                return;
+              }
+              toggleExpanded();
+            }
+          : undefined
+      }
       toggle={rowToggleProps}
       wrapLabel={wrapLabel}
       icon={
@@ -779,23 +795,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <p className="flex min-w-0 w-full items-baseline gap-1.25 text-body">
             <span
               ref={labelRef}
-              onClick={
-                wrapLabel
-                  ? (event) => {
-                      const selection = window.getSelection();
-                      if (
-                        selection &&
-                        !selection.isCollapsed &&
-                        event.currentTarget.contains(selection.anchorNode)
-                      ) {
-                        event.stopPropagation();
-                      }
-                    }
-                  : undefined
-              }
               className={cn(
                 answerPreview || editCounts ? "min-w-0" : "min-w-0 flex-1",
-                wrapLabel ? "whitespace-pre-wrap select-text! wrap-break-word" : "truncate",
+                wrapLabel ? "whitespace-pre-wrap wrap-anywhere" : "truncate",
+                selectableLabel && "select-text!",
                 headingClass,
               )}
             >
@@ -880,13 +883,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               <T>Open chat</T>
             </button>
           ) : null}
-          {notifiedSubagentThreadId ? (
-            <NotifiedSubagentOpenButton
-              threadId={notifiedSubagentThreadId}
-              onOpenThread={ctx.onOpenThread}
-              onKeyDown={stopRowToggle}
-            />
-          ) : null}
           {showFailedIndicator &&
           !showDestructiveRowStyle &&
           !toolIconAcceptsTint(entryToolIcon) ? (
@@ -931,6 +927,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onOpenToolDiff={ctx.onOpenToolDiff}
               onImageExpand={expandImage}
               source={ctx.turnItemSource}
+              rowLabel={previewText}
             />
           ) : showsPlainToolOutput && workEntry.projectedItem ? (
             <FetchedToolOutput
@@ -1033,35 +1030,5 @@ function QuestionAnswerHistory({
         );
       })}
     </div>
-  );
-}
-
-function NotifiedSubagentOpenButton(props: {
-  readonly threadId: ThreadId;
-  readonly onOpenThread: (
-    threadId: ThreadId,
-    environmentId?: EnvironmentId,
-    intent?: SideThreadOpenIntent,
-  ) => void;
-  readonly onKeyDown: (event: KeyboardEvent) => void;
-}) {
-  const gt = useGT();
-  const trigger = useSideThreadTrigger();
-  const handlers = trigger((intent) => props.onOpenThread(props.threadId, undefined, intent));
-  return (
-    <InlineButton
-      aria-label={gt`Open subagent thread`}
-      {...handlers}
-      onClick={(event) => {
-        event.stopPropagation();
-        handlers.onClick?.(event);
-      }}
-      onKeyDown={(event) => {
-        props.onKeyDown(event);
-        handlers.onKeyDown?.(event);
-      }}
-    >
-      <T>Open subagent</T>
-    </InlineButton>
   );
 }

@@ -6518,7 +6518,6 @@
   "0a11016604287688": "Rechercher dans la page du navigateur",
   "1e4799a24780496c": "Copier le lien du prompt",
   "e7c030ee935e6eff": "Copier le lien du prompt avec le dépôt et le modèle",
-  "39314babd17a059d": "Copier le lien de la PR",
   "646a8bc95b317f8c": "Copier le fil",
   "a9d175e987c826db": "Associer une pull request au fil",
   "521642b9445bb6f1": "Afficher les éléments associés",
@@ -8314,6 +8313,7 @@
   "5c6a6009aedbf1d0": "Tout sélectionner",
   "24c98c5086b8e76e": "Tout désélectionner",
   "bbc5a6605d82655d": [["status"], " : ", ["title"]],
+  "d5fee41d56b41893": "Extrait de fichier",
   "ebabfd5ade14ab44": "Commentaire de revue",
   "46514921584caa25": [
     [
@@ -8494,13 +8494,10 @@
   "9d28d58651b90271": "Marquer comme non lu",
   "37217296b2d03faf": "Déplacer vers un projet…",
   "73b1134b02efda15": "Continuer sur une autre machine…",
-  "c3f232dde5df8094": "Afficher tous les projets",
-  "25d4455656910848": "Afficher uniquement ce projet",
   "be9c6f9e4e9bd781": "Transformer en projet",
   "662e3aee2fab6995": "Comportement de la clôture automatique",
   "b342eb56e62beedd": "Suivre les paramètres",
   "8f769eaef1b7d7e8": "Jamais",
-  "1f8bf7d711574275": "Fil",
   "53f81ff92ff07943": "ID du fil",
   "875235e18aff9e7e": "Archiver le fil",
   "22cdd22bba830acc": "Supprimer",
@@ -9521,6 +9518,9 @@
   "392f151cfaf9c7cc": "Enter pour enregistrer le commentaire de la citation ; Command/Ctrl+Enter pour enregistrer et envoyer ; Shift+Enter pour une nouvelle ligne.",
   "719979312f837062": "Ajoutez un commentaire facultatif...",
   "5faaba2f94d48413": "Raccourcir le commentaire",
+  "49e356fb6a8bc6f1": ["Enregistrer dans le brouillon (", ["shortcut"], ")"],
+  "b667ece21d884a48": ["Enregistrer et envoyer (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Envoyer",
   "55ea4384a5bea291": "Enregistrer",
   "f4238bce6dd83f34": [
     "Les commentaires peuvent contenir jusqu’à",
@@ -9621,14 +9621,6 @@
   "d9b8c5ec4a64bf9a": ["Afficher le terminal (", ["shortcut"], ")"],
   "e4ed2d349bddd9a5": "Afficher le terminal",
   "b0e84e35de44a0c3": "Terminal",
-  "618698958b0620de": [
-    "Démarré par un agent sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " via un environnement associé."
-  ],
   "01b498bc46bc79d1": ["Aperçu de ", ["name"]],
   "8efcc803cb1c777c": "Aperçu de l’image",
   "83d23a73a0803165": "Audio indisponible",
@@ -9720,8 +9712,6 @@
   "9b58ae686ab3c847": "Aucun fichier ni dossier correspondant.",
   "c073826b4a985c97": "Aucune commande correspondante.",
   "a2b67059b7710346": "Naviguer",
-  "59bebe4e64af7a9b": "Exécuter",
-  "1f3aa30bfb8f2eb1": "Insérer",
   "4d6e99a8f2d89906": "Ouvrir les paramètres des fournisseurs",
   "4a2910e1cc245da8": "Aucun fournisseur disponible",
   "bfe31dadc9126bc6": "L’API Presse-papiers n’est pas disponible pour copier l’ID du fil de feedback Codex.",
@@ -12703,6 +12693,7 @@
   "3c36a7c887389a2b": "Échec de la capture d’écran. Réessayez.",
   "d42b8c628ac8a27d": "Réponse de pliage Android inattendue.",
   "c586847a4804bd0e": ["Échec de la commande de pliage (", ["status"], ")."],
+  "1d693f240f41851d": "Citer",
   "52f17e7a92558d3d": "Dans la zone de saisie",
   "c4e15c1bb404f2cd": "Terminé",
   "f3722f25e8b86480": "Supprimer le commentaire",
@@ -12967,6 +12958,9 @@
     },
     ". Vérifiez le chemin du lien ou retrouvez le fichier dans Fichiers."
   ],
+  "dcb66ca96253d444": "Citer la sélection dans la zone de saisie",
+  "d1e9fedec3944e77": "Commenter la sélection",
+  "742ebcf8df19d4d8": "Commenter",
   "a88409ec4e4a99a3": "Impossible de charger la police.",
   "e57f07999371a29c": "Les aperçus de polices sont limités à 10 Mo.",
   "2e6b284aee404f34": "La police est indisponible.",
@@ -16747,7 +16741,6 @@
   "13488d9b83ff07dc": "Partager",
   "be77eeb30301c795": "Copier le code",
   "5adbfd44f824ee4e": "Joindre cette machine via",
-  "8da0cf9e4d783da6": "Copier uniquement le code",
   "ee9a4237b04b3cf5": "Pas de QR code pour ce point de terminaison. Un autre appareil qui scannerait un lien de loopback s’appellerait lui-même ; copiez plutôt l’URL pour l’utiliser sur cette machine.",
   "415be9664d98e332": "Cet appareil",
   "ee9249732796c1e0": "Utiliser dans une autre app (MCP)",
@@ -16800,7 +16793,6 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "a28418c4fb8f07c2": "secondes",
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -18242,7 +18234,6 @@
   "3c716c5afe54d002": "Modifier le dernier message en file d’attente",
   "b852693338a22c42": "Fil précédent",
   "b9064e54c3136ab4": "Fil suivant",
-  "93f02db27510f3b2": "Copier le lien de la pull request ou du fil",
   "b05d53f2d5707e4f": "Annuler la dernière action sur un fil",
   "d060e58d4df2e285": "Commiter et pousser",
   "77e088ca747bb79e": "Onglet suivant",
@@ -18368,16 +18359,6 @@
       "c": "Partage et accès"
     },
     ". La désactivation arrête tous les liens invités."
-  ],
-  "bff0033ea41eb38e": [
-    "Permet aux agents d’ici de travailler sur vos autres machines, et aux leurs de travailler ici. Activez l’option sur chaque machine, puis associez-les dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Connexions"
-    },
-    ". Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent."
   ],
   "ce6a3933a976ac7e": [
     "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
@@ -19532,11 +19513,11 @@
   "6c58d7f5133ae3a8": "Partir d’un exemple",
   "b4a448c0c71dc178": "Déroulement d’une exécution",
   "007a765ab70443ef": "À l’heure prévue",
-  "ff3685896aa14cdf": "La tâche démarre à son heure, même si la fenêtre est fermée.",
+  "6f761b53152a16a0": "La tâche démarre à son heure, tant que l’environnement est en marche.",
   "f7f0a9d69c94e53c": "Dans son espace de travail",
   "97a623ff8f124677": "Un checkout du projet ou un nouveau worktree, avec le modèle choisi.",
   "c5883735186dbe90": "Sous forme de fil",
-  "ca2e110048ce5fa7": "Elle arrive dans la barre latérale marquée Planifiée, comme toute autre exécution.",
+  "f280632a884eba1f": "Elle arrive dans la barre latérale comme un fil, comme toute autre exécution.",
   "5c31830a0107114a": ["Supprimer « ", ["title"], " » ?"],
   "916cac37cfe13e64": "Cette action est irréversible.",
   "b0526919863fa87e": "Impossible de mettre à jour la tâche planifiée",
@@ -21528,8 +21509,6 @@
   "d6680863aecd5aad": "Bon équilibre entre précision et vitesse pour les langues sélectionnées, d’après les benchmarks de référence de Handy.",
   "99c5bc662e896a52": "Plus rapide que « Recommandé » sur ce matériel de référence, avec une précision utile.",
   "56f4cf580fe3fccc": "Précision supérieure, avec un temps de traitement de référence plus long pour les langues sélectionnées.",
-  "842f60f1e7756e7f": "Aperçu en direct",
-  "a7e74fc6f2e96237": "Affiche les mots dans votre brouillon pendant que vous parlez, avant la fin de l’enregistrement.",
   "0e49a875f4e8853c": "Traduire",
   "e8ec4ed1bb30bb41": "Peut écrire du texte anglais à partir d’une parole dans une autre langue. Activez Traduire en anglais pour l’utiliser.",
   "d7a188a723ac7d5a": [
@@ -21570,7 +21549,6 @@
   "cb68cc443bde7c35": "Utiliser un modèle de nettoyage distinct",
   "75449ad90d0c0de2": "Impossible de charger les modèles de transcription",
   "ab732b0fa2fbcd09": "Transcription en continu",
-  "ee06631d954671d1": "Transcrit pendant l’enregistrement. Désactivez pour transcrire après l’arrêt, ce qui peut aider quand la transcription en direct prend du retard.",
   "8fa4062d32019264": "Ce modèle ne prend pas en charge le streaming natif.",
   "4bf3d831ca39ec14": "Matériel",
   "35ed9ff75aeec07f": "Auto utilise le GPU de l’environnement s’il en a un.",
@@ -21611,7 +21589,6 @@
   "170505c0489f4421": "Fermer le test du modèle",
   "a836a4f621b15434": "Apple Speech (indisponible)",
   "f08f50f15e5fb4d4": "Gérer la clé",
-  "84f46bbfb6d142e3": "Entrée",
   "c24ee4d1a8a1787a": "La saisie vocale utilise le premier microphone connecté de cette liste.",
   "6b881c141776e1a9": "Raccourci de dictée",
   "e8cf331376ab432d": "Mode du raccourci de dictée",
@@ -21911,10 +21888,8 @@
   "c5fe746ec731243f": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur synthèse vocale annoncer lire à voix haute messages activité étapes",
   "6a6e92b79568d715": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur titre de fenêtre titre d’onglet alt tab barre des tâches statut du fil ordre en cours approbation",
   "88a0f175a2ee5030": "bêta partager invité invitation lien coéquipier regarder t3 connect tunnel",
-  "5100b41c18d510a4": "bêta associer une autre machine vps pair agents y travaillent déléguer",
   "250a9fc4b7e8bbda": "bêta workflow exécutions durables automatisation étapes planification webhook dossier",
   "ad9c3407cab83d7a": "workflow historique rétention supprimer anciennes exécutions ignorées webhook history retention skipped runs",
-  "7e4e0b984dd8e00d": "bêta tab autocomplétion prédire prochain message claude codex texte fantôme",
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",
   "f64cfb78d6194173": "bêta alpha simlock callstack simulateur émulateur ios android pool bail passerelle",
   "53893f6abff70b43": "bêta rapide worktree extraction clone apfs copie sur écriture cache macos vitesse",
@@ -23770,7 +23745,6 @@
   "2623428ac6566efa": [["count"], " h"],
   "0494da6b334ce1dc": [["count"], " j"],
   "99176868269d7231": "Plus",
-  "d45dc451f6f567a2": "Organiser",
   "768276567a03861e": "Clore",
   "9d8419ae066f8832": "Réordonner",
   "a0e3354bdf2fe7d5": "Épingler",
@@ -24058,11 +24032,11 @@
   "e66a7be3b25ae8b9": "Customize permissions",
   "3e3b7d420e31bd65": ["Scale: 0–", ["max"], "%"],
   "5eb60a2950bb0967": "CPU average & peak",
-  "53504c3ce6a2d7d3": "Default actions",
-  "863dde9b86f04626": "Inherited by every project on this environment unless overridden.",
+  "53504c3ce6a2d7d3": "Actions par défaut",
+  "863dde9b86f04626": "Héritées par chaque projet de cet environnement, sauf si elles y sont remplacées.",
   "4ff06f666ff94b22": "Different default actions across environments",
   "03e4c00ee227b46d": "Narrow the selection above to one environment to edit its list. Adding an action here adds it to every selected environment.",
-  "eafd7a8385a152ce": "Runs in each project's checkout or worktree, with an optional shortcut.",
+  "eafd7a8385a152ce": "S’exécute dans le checkout ou le worktree de chaque projet, avec un raccourci facultatif.",
   "497f922ae69a05a5": ["Peak CPU ", ["cpu"], "%"],
   "353f746c318930d5": ["Peak I/O ", ["io"]],
   "e91f0a573bf74809": "Sign in to a supported provider to view subscription limits here.",
@@ -24499,7 +24473,6 @@
   "42b160509203f90d": "Afficher la fenêtre",
   "4e4aef4304d3d46b": "Revenir à la fenêtre principale",
   "fdce7a834dd0dc4e": "Détacher dans une fenêtre",
-  "3c308ae0ad70a2b1": "Faites un clic droit sur un fil pour l’ouvrir dans sa propre fenêtre.",
   "d5955ff43dc976f4": "Fenêtres de fil détachées",
   "0419a86dcbff1088": "beta popout détacher flottante indépendante fil fenêtre",
   "e777e0b0e69bb860": "L’API du presse-papiers est indisponible lors de la copie des détails de l’erreur.",
@@ -24662,5 +24635,366 @@
   ],
   "ab87d14b862648c5": "Ce générateur de texte n’existe plus.",
   "2bebb2c9c65ced7b": "T3 Code ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
+  "cfbdf75fdb0c8102": "Frontend personnalisé",
+  "3fe91fa543770231": "Configurer…",
+  "a348c948219c6dbf": "Restaurer le frontend intégré",
+  "8c69f419ff059fe7": "Commande terminée",
+  "40965ed980963a80": "Échec de la commande",
+  "865655b5f255f53b": "Commande arrêtée",
+  "230fe4d92067407b": "La commande a signalé du nouveau",
+  "30516258a60a34f6": "Sous-agent terminé",
+  "f852c4e299412e40": "Échec du sous-agent",
+  "72a8acfb89c2dfbd": "Sous-agent arrêté",
+  "fa0b43fc395bdce8": "Le sous-agent a signalé du nouveau",
+  "5edd8733aed992d3": "Tâche déléguée terminée",
+  "9db8ec1ad87ac3da": "Échec de la tâche déléguée",
+  "f7a877edf1ebd0f3": "Tâche déléguée arrêtée",
+  "2f3fe4973eeb2a34": "La tâche déléguée a une question",
+  "e0300aabc59c2d52": "Moniteur terminé",
+  "611e3d1918946fc3": "Échec du moniteur",
+  "966c69237056c9b3": "Moniteur arrêté",
+  "83a85939b721506b": "Le moniteur a signalé du nouveau",
+  "3beca2f01c02fa33": "Tâche en arrière-plan terminée",
+  "a75c86832c0b4e14": "Tâche en arrière-plan arrêtée",
+  "7b3b3f1955015af3": "La tâche en arrière-plan a signalé du nouveau",
+  "359ba545c57e988e": ["code de sortie ", ["code"]],
+  "5a7748634bb1d668": "pull request",
+  "0f383e3376d7de0b": ["Vérification de l’accès sur ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " est désactivé dans cette app."],
+  "99cddd640ca89e9f": "Activez-le pour associer sans code d’appairage.",
+  "36f90da0385c22bf": ["Connexion à ", ["target"], "…"],
+  "a225a064cdcfc41a": [["target"], " n’a pas encore approuvé cet appareil."],
+  "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
+  "308d0f4d21435be5": [["target"], " n’est pas en ligne dans T3 Code."],
+  "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
+  "c58b93a7d1fc5b54": "Ticket",
+  "0105dde41a49394c": [
+    "L’API Presse-papiers n’est pas disponible pour copier le lien de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    "."
+  ],
+  "107f6f2346d8a602": [
+    "Impossible de copier le lien de la ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "demande de modification",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " dans le presse-papiers."
+  ],
+  "ade31d8f3cd4a6ba": [
+    "Copier le lien ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "de la demande de changement",
+        "mr": "de la MR",
+        "other": "de la PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Lien ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "de la demande de changement",
+        "mr": "de la MR",
+        "other": "de la PR"
+      }
+    ],
+    " copié"
+  ],
+  "11e0375b8134ab22": "Chemin du fichier copié",
+  "b8cf40695721fb68": "Impossible de copier le chemin du fichier",
+  "2eb72a7acdbc040b": "L'API du presse-papiers est indisponible lors de la copie de l'URL du navigateur.",
+  "1ea98fb1513b6a6b": "Impossible de copier l'URL du navigateur dans le presse-papiers.",
+  "59cd571af059f811": "Copier l'URL du navigateur",
+  "c0f31b9d40b4aa85": "URL du navigateur copiée",
+  "d5b4e63a37c269b0": "Impossible de copier l'URL du navigateur",
+  "b05ae817465ddd3d": "L'API du presse-papiers est indisponible lors de la copie du lien du ticket.",
+  "8b6b2e00da0850df": "Impossible de copier le lien du ticket dans le presse-papiers.",
+  "00db45070352eb0e": "Copier le lien du ticket",
+  "c1239f4991e5cfc4": "Lien du ticket copié",
+  "6e4585dde54a2de5": "Impossible de copier le lien du ticket",
+  "05194d9cc16021dc": "L'API du presse-papiers est indisponible lors de la copie du chemin du dossier.",
+  "d5e3da8fe4351191": "Impossible de copier le chemin du dossier dans le presse-papiers.",
+  "bffc0568e5a8a02f": "Copier le chemin du dossier",
+  "0a764ad416af5d9f": "Chemin du dossier copié",
+  "8b7fe7c0b46f87af": "Impossible de copier le chemin du dossier",
+  "105692901fd804b5": "L'API du presse-papiers est indisponible lors de la copie du SHA du commit.",
+  "6073fdce618424d0": "Impossible de copier le SHA du commit dans le presse-papiers.",
+  "2c3e0ec0fbb00819": "Copier le SHA du commit",
+  "a045b52b2f442f74": "SHA du commit copié",
+  "04e228d8ab05eeb2": "Impossible de copier le SHA du commit",
+  "fa895ba7c209a3e5": [
+    "Votre session sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne peut pas créer de codes d’appairage."
+  ],
+  "6a8ce5846e51d3bd": ["Désactiver ", ["server"], " pour les agents dans T3 Code"],
+  "f43fa890850a3e27": "Désactivé",
+  "34866ffe6c166212": "Désactiver",
+  "0bf62ec4a057e34d": "Connexion impossible",
+  "32597d36fc24d5f2": "Réessayez ou passez cette étape pour l’instant.",
+  "4ce0ed431793c08c": "Se connecter avec Google",
+  "ac1c9d60f51adb0b": "Se connecter par e-mail",
+  "02b46c0369b573ca": "Se connecter avec une clé d’accès",
+  "edf393ff951b533a": "Bienvenue dans T3 Code",
+  "f932a5c20cca3fa7": "Connectez-vous ci-dessous pour une expérience optimale",
+  "a04b8b310b86dada": "Copier uniquement le code",
+  "f118db00d1f20f49": "Copier le lien du panneau de droite ou du fil",
+  "906ff163a619191c": "Utiliser plutôt un code d’appairage",
+  "c6fcc247fc1ddb08": "Réinitialiser la suggestion du prochain prompt à la valeur par défaut",
+  "2354a8fa6832f30f": ["Réactiver ", ["server"], " pour les agents dans T3 Code"],
+  "6e033e6754f40bdd": "Activer",
+  "ab997b43212e2afa": "Cet hôte d’appareils n’existe plus.",
+  "d2f2aa0fd4e21fc9": "tab complete autocomplétion complétion prédire prochain prompt message claude codex texte fantôme",
+  "9632291b725b9bb8": "échec des vérifications",
+  "0fea61175bfe6347": "vérifications réussies",
+  "2cabb35678b1b97f": "vérifications toujours en échec",
+  "e5c3f7d8cca5129b": "vérifications en attente d’approbation",
+  "3e2785452a6cfc85": "nouveaux commentaires",
+  "b78c958d499e42bf": "aucun check signalé",
+  "6be0fca214a2e67e": "conflit de fusion",
+  "56d1fee8cb62d9fd": "rebase requis",
+  "dd43001afe792426": "retirée de la file de fusion",
+  "0c469b341a6b807d": "fusionnée",
+  "9fcc6d453293b931": "fermée",
+  "2bcd5a0cacc88d32": "surveillance arrêtée",
+  "320bdfe7ab6eb6a4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en conflit"],
+        "other": [["count"], " en conflit"]
+      }
+    ]
+  ],
+  "e0e4f527a986ad43": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hors de la file de fusion"],
+        "other": [["count"], " hors de la file de fusion"]
+      }
+    ]
+  ],
+  "c15dcae87a535c0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " doit être rebasée"],
+        "other": [["count"], " doivent être rebasées"]
+      }
+    ]
+  ],
+  "14863056b2bc1732": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en attente d’approbation"],
+        "other": [["count"], " en attente d’approbation"]
+      }
+    ]
+  ],
+  "de81f5c7984b002a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " avec de nouveaux commentaires"],
+        "other": [["count"], " avec de nouveaux commentaires"]
+      }
+    ]
+  ],
+  "12a90d7e22d49e1a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " réussie"],
+        "other": [["count"], " réussies"]
+      }
+    ]
+  ],
+  "9b78833eaed47d70": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sans vérifications"],
+        "other": [["count"], " sans vérifications"]
+      }
+    ]
+  ],
+  "f0fbd934893168da": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fusionnée"],
+        "other": [["count"], " fusionnées"]
+      }
+    ]
+  ],
+  "fb5c5d93d3f2ea08": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fermée"],
+        "other": [["count"], " fermées"]
+      }
+    ]
+  ],
+  "861600bdb797a6a6": ["#", ["number"], " fusionnée"],
+  "d68f6e461a86d8bc": ["#", ["number"], " fermée"],
+  "e0bba333d73131a1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pull request"],
+        "other": [["count"], " pull requests"]
+      }
+    ]
+  ],
+  "41c31c6ea26aba37": "Organiser",
+  "cdba86ce40c29852": "Transférer",
+  "da60b023e109ece8": ["Image jointe, ", ["name"], ", ", ["size"], ", ", ["status"]],
+  "5d17cc8341b19ee1": "Lien du fil",
+  "f9849d33b5718e2e": "Désépingler",
+  "1d0c0c1419decff5": "Épingler",
+  "7e902de2e09b5afc": "Réveiller",
+  "f80e32a081fb3147": "Rouvrir",
+  "aefb74928bd5de6a": "Clore",
+  "afa99739f00a3690": "Partager avec un invité…",
+  "73d28359cd450c43": "Renommer…",
+  "fcdec2506ba52c87": "Organiser",
+  "4412f47232ce48f8": "Transférer",
+  "232e5d23fb153493": "Archiver",
+  "3929694003d683ca": "Supprimer…",
+  "f0b5887a12663c84": "Appuyez sur le micro pour commencer à dicter.",
+  "44efb3045fac788d": "Annuler le téléchargement",
+  "6926af8ef81aa40a": "Ordinateur de bureau",
+  "e29138233134f2b1": "Mobile",
+  "b496347fa0c25ab7": "Tablette",
+  "cf351d5d12aa11e4": "Bot",
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
+  "22061727f95c9104": "Script de contrôle",
+  "fd57ce952a2aa416": "facultatif",
+  "b751a2090c6d9411": "S'exécute avant chaque exécution planifiée. L'agent ne démarre que si le script se termine avec 0.",
+  "1f78b910c2f0f606": "Transcription en continu",
+  "9650fe80711554d9": "Ce modèle peut transcrire la parole pendant l’enregistrement.",
+  "79223fd2dc2e037f": "Transcrit pendant l’enregistrement. Dans les deux cas, le brouillon est mis à jour après l’arrêt. Désactivez pour transcrire après l’arrêt, ce qui peut aider quand la transcription prend du retard.",
+  "a00f790f49e96b07": "Non téléchargé",
+  "5d91deb6e6c5cb88": "Prêt",
+  "d659486fcc3a2f0b": [
+    "Votre première dictée utilise ",
+    ["label"],
+    ", l’audio reste donc sur cet ordinateur."
+  ],
+  "d72471303c3d1414": "Reconnaissance",
+  "6ab3d09cfcebe160": "Navigation",
+  "079c938b15263152": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " fil avec une pull request"],
+        "other": [["shown"], " fils avec une pull request"]
+      }
+    ]
+  ],
+  "cfabc77556534791": "Aucune parole entendue",
+  "1957ad8996a70911": [
+    "En file d’attente (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "verrouillée",
+        "mergeable": "prête à fusionner",
+        "other": "en attente des vérifications",
+        "queued": "en attente",
+        "unmergeable": "fusion impossible"
+      }
+    ],
+    ")"
+  ],
+  "7f077a6f7a5a8548": [
+    "Prépare le contexte pendant que l’agent travaille avec ",
+    ["providers"],
+    ". Lors des tests avec Codex, les pauses sont passées de 7 à 8 secondes à environ 20 ms. Codex nécessite la compaction à distance v2 et applique les changements au tour suivant."
+  ],
+  "7ce4baaec52762dd": "Revenez à la fenêtre principale pour lancer une discussion annexe.",
+  "75564189a4660dd1": "Rechercher dans le terminal",
+  "0a669d9783403000": "Ouvrir le diff",
+  "bfe8496c33b2169d": "Compactage en arrière-plan",
+  "ab8f35e31aabf233": "bêta compacter compactage contexte fenêtre de contexte résumer pause codex claude pi opencode",
+  "44f4b38d4af447bd": [
+    "Mettre à jour ",
+    [
+      "providers",
+      "plural",
+      {
+        "one": [["providers"], " fournisseur"],
+        "other": [["providers"], " fournisseurs"]
+      }
+    ],
+    " sur ",
+    [
+      "machines",
+      "plural",
+      {
+        "one": [["machines"], " machine"],
+        "other": [["machines"], " machines"]
+      }
+    ]
+  ],
+  "1fc9a5b50f2757e7": "Impossible d’ouvrir la fenêtre du fil",
+  "9bcd5d376f71671d": "Cet onglet de navigateur se trouve dans la fenêtre principale",
+  "8d5cae422ef84b98": "Revenir à la fenêtre principale pour voir le navigateur",
+  "33f48a29f21532b7": "Fil : détacher dans une fenêtre",
+  "4d8fc9313e363b2d": "Ouvrez un fil dans sa propre fenêtre, depuis le menu de son titre ou par un clic droit.",
+  "00965e5fc25107db": ["Interrompre (", ["shortcut"], ")"],
+  "d01cbbcbbb3545c6": "Monter",
+  "020d18c320e5dd3f": "Descendre",
+  "f706aecb14cff5d5": ["Entrée : ", ["tokens"], ", ", ["cached"], " en cache"],
+  "4dfea773d58f15a8": ["Entrée : ", ["tokens"]],
+  "a9de1f058a7e1f55": ["Sortie : ", ["tokens"]],
   "0adc79d44a986f24": "La collecte de données d’utilisation anonymes est désactivée."
 }

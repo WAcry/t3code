@@ -1,16 +1,29 @@
-import { NavigationContext, useFocusEffect } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import {
+  NavigationContext,
+  StackActions,
+  useFocusEffect,
+  useRoute,
+} from "@react-navigation/native";
+import { useAtomValue } from "@effect/atom-react";
 import { use, useCallback, useEffect, useRef } from "react";
 import {
   voiceInputBlocksSubmission,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 
-import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import { chooseVoiceDestination } from "./voiceDestination";
+import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import { rootNavigationRef } from "../../lib/rootNavigation";
+import { isNewTaskDraftKey } from "../../state/new-task-draft-key";
+import { selectedIssueKeyOf } from "../issues/issueParams";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
+import {
+  chooseVoiceDestination,
+  prewarmVoiceDestination,
+  voicePrewarmConnectionAtom,
+} from "./voiceDestination";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -30,6 +43,7 @@ export function useVoiceInputController(input: {
   const navigation = use(NavigationContext);
   const global = useGlobalVoiceInput();
   const { session, isTranscriberAvailable, serverVoiceOptions } = global;
+  const route = useRoute();
   const latestInput = useRef(input);
   // oxlint-disable-next-line react/refs -- Transcription finishes asynchronously and must reach the composer's current selection setter, not the one captured at start.
   latestInput.current = input;
@@ -56,23 +70,60 @@ export function useVoiceInputController(input: {
 
   const start = useCallback(() => {
     const captured = latestInput.current;
-    if (!captured.ownerKey || captured.disabled) return;
+    const { ownerKey } = captured;
+    if (!ownerKey || captured.disabled) return;
+    const ownsDraft = () => mounted.current && latestInput.current.ownerKey === ownerKey;
     const startSession = () => {
+      if (!ownsDraft() || latestInput.current.disabled) return;
       const current = latestInput.current;
-      if (!current.ownerKey || current.disabled) return;
       void session.start({
         ...createVoiceInputTarget(
-          current.ownerKey,
+          ownerKey,
           current.readDraftMessage,
           (text, selection) => {
             current.onChangeDraftMessage(text);
-            if (mounted.current && latestInput.current.ownerKey === current.ownerKey) {
+            if (ownsDraft()) {
               latestInput.current.onChangeSelection(selection);
             }
           },
           current.selection,
         ),
         label: current.label,
+        open: () => {
+          // The inspector's private stack can still report its thread after the pane closes.
+          const root = rootNavigationRef.getRootState();
+          if (!root) return;
+          const { routes, index } = root;
+          // Reopening a recording creates a new route key. Sidebar selection can also reuse
+          // the old key for another thread, so match the draft before popping to it.
+          const at = routes.findLastIndex((entry) => {
+            if (entry.key === route.key && (entry.params === route.params || ownsDraft()))
+              return true;
+            if (entry.name === "Issue" && route.name === "Issue") {
+              const key = selectedIssueKeyOf(route.params);
+              return key !== null && selectedIssueKeyOf(entry.params) === key;
+            }
+            if (entry.name !== "Thread" || route.name !== "Thread") return false;
+            const current = entry.params as ReactNavigation.RootParamList["Thread"];
+            const original = route.params as ReactNavigation.RootParamList["Thread"];
+            if (isNewTaskDraftKey(ownerKey)) return current?.draft?.draftId === ownerKey;
+            return (
+              original?.threadId !== undefined &&
+              current?.threadId === original.threadId &&
+              current.environmentId === original.environmentId
+            );
+          });
+          if (at !== -1) {
+            if (at !== index) rootNavigationRef.dispatch(StackActions.pop(index - at));
+            return;
+          }
+          // Project picker routes create a new draft unless we reopen the one they created.
+          const params =
+            route.name === "Thread" && isNewTaskDraftKey(ownerKey)
+              ? { draft: { draftId: ownerKey } }
+              : route.params;
+          rootNavigationRef.dispatch(StackActions.push(route.name, params));
+        },
       });
     };
     const availability = latestVoiceAvailability.current;
@@ -107,19 +158,36 @@ export function useVoiceInputController(input: {
     if (availability.serverVoiceOptions.length > 0) {
       navigation?.navigate("SettingsVoice" as never);
     }
-  }, [gt, navigation, session]);
-  const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;
+  }, [gt, navigation, route.key, route.name, route.params, session]);
+  const owns = global.ownerKey === input.ownerKey;
+  const globalNote = !global.ownerFocused && global.state.errorCode === "no-speech";
+  const state = owns && !globalNote ? global.state : IDLE_STATE;
   const isBusy = voiceInputBlocksSubmission(state);
+  const isAvailable = global.isAvailable && (!global.isBusy || owns);
+  const micVisible = isAvailable && input.ownerKey !== null && !input.hidden;
+  const prewarmConnection = useAtomValue(voicePrewarmConnectionAtom);
+  useFocusEffect(
+    useCallback(() => {
+      if (micVisible && prewarmConnection) prewarmVoiceDestination(prewarmConnection);
+    }, [micVisible, prewarmConnection]),
+  );
   return {
-    isAvailable: global.isAvailable && (!global.isBusy || global.ownerKey === input.ownerKey),
+    isAvailable,
     state,
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,
+    draftHadText: owns && global.draftHadText,
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
     start,
     stop: () => session.stop(input.ownerKey),
-    cancel: () => session.cancel(input.ownerKey),
+    cancel: global.cancel,
+    discard: useCallback(() => session.cancel(input.ownerKey), [session, input.ownerKey]),
+    sendPending:
+      global.pendingSendOwnerKey !== null && global.pendingSendOwnerKey === input.ownerKey,
+    /** Finishes dictation and calls `send` once the transcript is in the draft. */
+    queueSend: (send: () => void) =>
+      input.ownerKey !== null && session.queueSend(input.ownerKey, send),
   };
 }

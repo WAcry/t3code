@@ -10,7 +10,11 @@ import { useEffect, type RefObject } from "react";
 
 import { m } from "~/i18n/messages";
 
-import { TextFieldSpeechControls, useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
@@ -159,25 +163,27 @@ export function PullRequestReviewForm({
 
   return (
     <>
-      <PullRequestMarkdownTextarea
-        ref={textareaRef}
-        completionScope={completionScope}
-        rows={3}
-        readOnly={speech.freezesEditor}
-        value={speech.displayText}
-        placeholder={placeholder}
-        aria-label={gt`Review summary`}
-        onValueChange={(next) => setSummary(reviewKey, next)}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
-          // Approving takes no words, so the chord submits an empty summary too.
-          if (isCommentSubmitShortcut(event, body, pending || speech.preparing, true)) {
-            event.preventDefault();
-            event.stopPropagation();
-            speech.submitAfterDictation((text) => void submit(text));
-          }
-        }}
-      />
+      <TextFieldDictationCover speech={speech}>
+        <PullRequestMarkdownTextarea
+          ref={textareaRef}
+          completionScope={completionScope}
+          rows={3}
+          readOnly={speech.freezesEditor}
+          value={speech.displayText}
+          placeholder={placeholder}
+          aria-label={gt`Review summary`}
+          onValueChange={(next) => setSummary(reviewKey, next)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
+            // Approving takes no words, so the chord submits an empty summary too.
+            if (isCommentSubmitShortcut(event, body, pending || speech.preparing, true)) {
+              event.preventDefault();
+              event.stopPropagation();
+              speech.submitAfterDictation((text) => void submit(text));
+            }
+          }}
+        />
+      </TextFieldDictationCover>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {comments.length > 0 ? (

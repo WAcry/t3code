@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot maintenance script; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- This one-shot maintenance script runs synchronously before Effect starts.
 // Rewrites lint-ceilings.json, the per-file debt ceilings of the design-system lint rules, from a
 // lint run. It only lowers or removes entries: a file over its ceiling, or a file with no entry,
 // has to be fixed. Then it compares the table with the last pushed one (the parents of the
@@ -52,7 +52,7 @@ const current: Table = JSON.parse(NodeFS.readFileSync(NodePath.join(root, FILE),
 const problems: Array<string> = [];
 
 if (!process.argv.includes("--check")) {
-  const lint = vp("lint", "--format", "json", "apps/web/src");
+  const lint = vp("exec", "effect-tsgo", "vp", "lint", "--format", "json", "apps/web/src");
   const output: {
     diagnostics?: Array<{ code?: string; filename: string; message: string }>;
   } = JSON.parse(lint.stdout.slice(lint.stdout.indexOf("{")) || "{}");

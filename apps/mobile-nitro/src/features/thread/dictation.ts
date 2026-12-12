@@ -3,6 +3,7 @@ import {
   type VoiceDraftSnapshot,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -11,18 +12,29 @@ import { useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import { chooseVoiceDestination } from "../../state/voice.ts";
 import { alert, confirmAlert } from "../../ui/uikit.ts";
+import { resolvePendingVoiceSend } from "../voice/voiceInputPresentation.ts";
+import { prewarmVoiceDestination, voicePrewarmConnectionAtom } from "../../state/voice.ts";
 import { globalVoiceSession, useGlobalVoiceInput } from "../voice/voiceSession.ts";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
+const EMPTY_LEVELS: ReadonlyArray<number> = [];
 
 export type Dictation = {
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
-  readonly elapsedSeconds: number;
   readonly levels: ReadonlyArray<number>;
+  /** The draft already had text when this recording began. */
+  readonly draftHadText: boolean;
   readonly start: () => void;
-  readonly stop: () => void;
   readonly cancel: () => void;
+  readonly stop: () => void;
+  /** A send tapped while dictating waits for the transcript. */
+  readonly sendQueued: boolean;
+  /** The queued send's transcript is in the draft; claim it with `takeQueuedSend`. */
+  readonly sendReady: boolean;
+  /** Stops recording and sends once the transcript is committed; false when it cannot queue. */
+  readonly queueSend: () => boolean;
+  readonly takeQueuedSend: () => boolean;
 };
 
 /**
@@ -54,12 +66,18 @@ export function useDictation(draft: {
   const isOwner = global.ownerKey === draft.ownerKey;
   const state = isOwner ? global.state : IDLE_STATE;
   const isAvailable = global.isAvailable && (!global.isBusy || isOwner);
+  const micVisible = global.isAvailable && isFocused;
+  const prewarmConnection = useAtomValue(voicePrewarmConnectionAtom);
+  useEffect(() => {
+    if (micVisible && prewarmConnection) prewarmVoiceDestination(prewarmConnection);
+  }, [micVisible, prewarmConnection]);
+  const pendingSend = global.pendingSend?.ownerKey === draft.ownerKey ? global.pendingSend : null;
 
   return {
     state,
     isAvailable,
-    elapsedSeconds: isOwner ? global.elapsedSeconds : 0,
-    levels: isOwner ? global.levels : [],
+    levels: isOwner ? global.levels : EMPTY_LEVELS,
+    draftHadText: isOwner && global.draftHadText,
     start: () => {
       const captured = draftRef.current;
       if (voiceInputBlocksSubmission(globalVoiceSession.getSnapshot().state)) return;
@@ -126,5 +144,11 @@ export function useDictation(draft: {
     },
     stop: () => globalVoiceSession.stop(draft.ownerKey),
     cancel: () => globalVoiceSession.cancel(draft.ownerKey),
+    sendQueued: pendingSend !== null,
+    sendReady:
+      pendingSend !== null &&
+      resolvePendingVoiceSend(state.phase, pendingSend.committed) === "fire",
+    queueSend: () => globalVoiceSession.queueSend(draft.ownerKey),
+    takeQueuedSend: () => globalVoiceSession.takePendingSend(draft.ownerKey),
   };
 }

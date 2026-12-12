@@ -730,6 +730,8 @@ export function WorkflowInbox({
       if (
         event.key === "Enter" &&
         (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
         event.target === reasonInput.current &&
         selected !== null &&
         ask !== null &&
@@ -1525,7 +1527,7 @@ function InboxRowItem({
         className={cn(
           "flex min-w-0 flex-1 items-center gap-2 rounded-row px-2",
           current
-            ? "surface-selected group-focus-visible/list:ring-2 group-focus-visible/list:ring-ring/70 group-focus-visible/list:ring-inset"
+            ? "surface-selected group-focus-visible/list:ring-2 group-focus-visible/list:ring-ring/70 group-focus-visible/list:ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
             : "group-hover/row:surface-ghost-hover",
         )}
       >

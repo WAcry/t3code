@@ -13,6 +13,7 @@ import {
   formatSubagentEffort,
   notificationChildThreadId,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { describeWake, wakeText } from "@t3tools/client-runtime/work-log/wake";
 import {
   type SubagentThreadTarget,
   subagentThreadTarget,
@@ -21,6 +22,7 @@ import {
   IDLE_COMPACTING_LABELS,
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
+  splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
 import {
   isJsonToolText,
@@ -94,11 +96,13 @@ import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { SurfaceFrame } from "../../ui/SurfaceFrame.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
+import { Shimmer } from "../../ui/Shimmer.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, prompt } from "../../ui/uikit.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import {
+  FileQuoteCard,
   openAssistantCitationSheet,
   openQuoteAssistantMessageSheet,
 } from "./AssistantCitationSheet.tsx";
@@ -268,6 +272,7 @@ const COPY_LAYOUT_30 = {
 } as const;
 const FLEX_ONE = { flex: 1 } as const;
 const FLEX_SHRINK = { flexShrink: 1 } as const;
+
 const ICON_SLOT = { width: 20 } as const;
 const ICON_SLOT_TOP = { width: 20, paddingTop: 3 } as const;
 const CHEVRON_SLOT = { width: 16, alignItems: "center" } as const;
@@ -467,16 +472,17 @@ const UserMessage = memo(function UserMessage(props: {
     props.entry.switchHandoff?.item ??
     (item?.type === "user_message" ? item.modelSwitch : undefined);
   const presentation = resolveUserMessagePresentation(message);
-  const citations = collectAssistantCitations(presentation.text);
+  const body = splitUserMessageFileQuotes(presentation.text, message.context?.records);
+  const citations = collectAssistantCitations(body.text);
   // Context chips, such as review comments, read as their labels.
   const withoutRefs = replaceComposerContextReferences(
-    presentation.text,
+    body.text,
     (reference) => reference.label || reference.kind,
   );
   const shown = citations.length > 0 ? assistantCitationsToPlainText(withoutRefs) : withoutRefs;
   const text = shown.trim();
   // Null for text that markdown would draw the same, which keeps its plain text node.
-  const markdown = text.length > 0 ? userMessageMarkdown(presentation.text, shown) : null;
+  const markdown = text.length > 0 ? userMessageMarkdown(body.text, shown) : null;
   const attachments = message.attachments ?? [];
   // apps/mobile: media stands above the bubble, and a message of only files is file cards.
   const standaloneMedia =
@@ -524,7 +530,10 @@ const UserMessage = memo(function UserMessage(props: {
           />
         ))}
         {fileCards === null &&
-        (text.length > 0 || bubbleAttachments.length > 0 || citations.length > 0) ? (
+        (text.length > 0 ||
+          bubbleAttachments.length > 0 ||
+          citations.length > 0 ||
+          body.quotes.length > 0) ? (
           <SurfaceFrame
             tokens={theme.surfaceTokens.bubble}
             cornerRadius={20}
@@ -597,6 +606,9 @@ const UserMessage = memo(function UserMessage(props: {
                 {shown}
               </Text>
             ) : null}
+            {body.quotes.map(({ record, start }) => (
+              <FileQuoteCard key={start} record={record} />
+            ))}
           </SurfaceFrame>
         ) : null}
         {switchSource ? (
@@ -929,8 +941,61 @@ const RunFold = memo(function RunFold(props: {
   );
 });
 
-function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "thinking" }> }) {
+const SHIMMER_SLOT = { flex: 1, flexDirection: "row", alignItems: "center", minWidth: 0 } as const;
+const SHIMMER_CONTENT = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+  flexShrink: 1,
+  minWidth: 0,
+} as const;
+const SHRINK = { flexShrink: 1 } as const;
+
+/** apps/mobile's ShimmeringWorkContent: a live row's icon and label, muted with a foreground sweep. */
+function ShimmerWorkContent(props: {
+  readonly active: boolean;
+  readonly label: string;
+  readonly icon: string;
+  /** Sits in the work log's fixed-width icon column. */
+  readonly iconSlot?: boolean;
+}) {
   const theme = useTheme();
+  const copy = (highlighted: boolean) => (
+    <View layout={SHIMMER_CONTENT}>
+      {props.iconSlot ? (
+        <View layout={ICON_SLOT}>
+          <Icon
+            name={props.icon}
+            size={14}
+            color={highlighted ? theme.foreground : theme.iconSubtle}
+          />
+        </View>
+      ) : (
+        <Icon
+          name={props.icon}
+          size={14}
+          color={highlighted ? theme.foreground : theme.iconSubtle}
+        />
+      )}
+      <Text
+        fontSize={14}
+        color={highlighted ? theme.foreground : theme.muted}
+        numberOfLines={1}
+        iosRenderer="label"
+        layout={SHRINK}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+  return (
+    <View layout={SHIMMER_SLOT}>
+      <Shimmer active={props.active} base={copy(false)} highlight={copy(true)} />
+    </View>
+  );
+}
+
+function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "thinking" }> }) {
   const m = useMessages();
   const label = props.entry.providerStartingLabel ?? props.entry.label ?? m(msg("Thinking"));
   return (
@@ -944,10 +1009,7 @@ function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "
         paddingRight: 16,
       }}
     >
-      <Icon name="brain" size={14} color={theme.iconSubtle} />
-      <Text fontSize={14} color={theme.working} numberOfLines={1} iosRenderer="label">
-        {label}
-      </Text>
+      <ShimmerWorkContent active label={label} icon="brain" />
     </View>
   );
 }
@@ -975,22 +1037,12 @@ const WorkToggle = memo(function WorkToggle(props: {
         </Pressable>
       ) : null}
       <Pressable onPress={() => toggleGroup(entry.groupId)} layout={WORK_TOGGLE_ROW}>
-        <View layout={ICON_SLOT}>
-          <Icon
-            name={entry.summaryToolIcon ? SUMMARY_TOOL_SYMBOL[entry.summaryToolIcon] : icon}
-            size={14}
-            color={theme.iconSubtle}
-          />
-        </View>
-        <Text
-          fontSize={14}
-          color={entry.shimmer ? theme.working : theme.secondary}
-          numberOfLines={1}
-          iosRenderer="label"
-          layout={FLEX_ONE}
-        >
-          {entry.summary}
-        </Text>
+        <ShimmerWorkContent
+          active={entry.shimmer}
+          label={entry.summary}
+          icon={entry.summaryToolIcon ? SUMMARY_TOOL_SYMBOL[entry.summaryToolIcon] : icon}
+          iconSlot
+        />
         <Chevron expanded={entry.expanded} collapsed="down" size={11} />
       </Pressable>
     </View>
@@ -1266,7 +1318,11 @@ const WorkRow = memo(function WorkRow(props: {
   const notifiedThreadId =
     item.type === "notification" ? notificationChildThreadId(item.source) : undefined;
   const label =
-    readTitle || (row.groupStandIn?.label ?? workEntryRowLabel(row.workEntry, expanded, m));
+    readTitle ||
+    (row.groupStandIn?.label ??
+      (item.type === "notification"
+        ? wakeText(describeWake(item, m), m)
+        : workEntryRowLabel(row.workEntry, expanded, m)));
   const isSystemWarning = item.type === "system_notice" && row.icon === "warning";
   const usageLimit =
     item.type === "error" && item.failure.class === "usage_limit" && item.status !== "completed";
@@ -1283,8 +1339,8 @@ const WorkRow = memo(function WorkRow(props: {
         ? "exclamationmark.circle"
         : (toolIcon ?? ACTIVITY_SYMBOL[row.icon]);
   const tone = usageLimit ? theme.warningForeground : destructive ? theme.danger : undefined;
-  // A sign-in notice opens its sheet instead; signed in, it is an ordinary row again.
-  const opensMcpSignIn = mcpSignIn !== null && !mcpSignIn.signedIn;
+  // A sign-in notice opens its sheet instead; signed in or turned off, it is an ordinary row again.
+  const opensMcpSignIn = mcpSignIn !== null && !mcpSignIn.signedIn && !mcpSignIn.turnedOff;
   const canExpand = row.canExpand && notifiedThreadId === undefined && !opensMcpSignIn;
   const header = (
     <Pressable
@@ -1330,44 +1386,57 @@ const WorkRow = memo(function WorkRow(props: {
       }}
       layout={readTarget !== null && readTitle ? WORK_READ_ROW : WORK_TOGGLE_ROW}
     >
-      <View layout={ICON_SLOT}>
-        <Icon
-          name={icon}
-          size={14}
-          color={
-            tone ??
-            (isSystemWarning
-              ? theme.warningForeground
-              : failed
-                ? `${theme.danger}66`
-                : theme.iconSubtle)
-          }
-        />
-      </View>
-      <Text
-        fontSize={14}
-        color={tone ?? (row.live && !expanded ? theme.working : theme.secondary)}
-        numberOfLines={expanded ? 0 : 1}
-        layout={FLEX_ONE}
-      >
-        {label}
-      </Text>
+      {row.live && !expanded && !isSystemWarning ? (
+        <ShimmerWorkContent active label={label} icon={icon} iconSlot />
+      ) : (
+        <>
+          {" "}
+          <View layout={ICON_SLOT}>
+            <Icon
+              name={icon}
+              size={14}
+              color={
+                tone ??
+                (isSystemWarning
+                  ? theme.warningForeground
+                  : failed
+                    ? `${theme.danger}66`
+                    : theme.iconSubtle)
+              }
+            />
+          </View>
+          <Text
+            fontSize={14}
+            color={tone ?? (row.live && !expanded ? theme.working : theme.secondary)}
+            numberOfLines={expanded ? 0 : 1}
+            layout={FLEX_ONE}
+          >
+            {label}
+          </Text>
+        </>
+      )}
       {row.repeatCount !== undefined && row.repeatCount > 1 ? (
         <Text fontSize={11} color={theme.muted}>
           {`×${row.repeatCount}`}
         </Text>
       ) : null}
       {copied ? (
-        <Text fontSize={10} fontWeight="medium" color={theme.done}>
+        <Text fontSize={10} fontWeight="medium" color={theme.online}>
           {m(msg("Copied"))}
         </Text>
       ) : mcpSignIn !== null ? (
         <Text
           fontSize={14}
           fontWeight="medium"
-          color={mcpSignIn.signedIn ? theme.done : theme.primary}
+          color={
+            mcpSignIn.signedIn ? theme.online : mcpSignIn.turnedOff ? theme.muted : theme.primary
+          }
         >
-          {mcpSignIn.signedIn ? m(msg("Signed in")) : m(msg("Sign in"))}
+          {mcpSignIn.signedIn
+            ? m(msg("Signed in"))
+            : mcpSignIn.turnedOff
+              ? m(msg("Turned off"))
+              : m(msg("Sign in"))}
         </Text>
       ) : null}
       {failed ? <Icon name="xmark" size={11} color={`${theme.danger}66`} /> : null}

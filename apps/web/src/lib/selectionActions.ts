@@ -199,10 +199,16 @@ export function observeSelectionActions({
       return timer !== null || frame !== null;
     },
     cancel,
-    selectionChanged() {
+    selectionChanged(event?: Event) {
       if (isActionTarget(document.activeElement)) return;
-      // A caret (typing elsewhere) shows nothing, and with no actions open there is nothing to dismiss.
-      if (getActionElement && !getActionElement() && document.getSelection()?.isCollapsed) return;
+      // Pierre reports keyboard selections directly while the document still has only a caret.
+      if (
+        event?.type === "selectionchange" &&
+        getActionElement &&
+        !getActionElement() &&
+        document.getSelection()?.isCollapsed
+      )
+        return;
       if (pointerDown || gestureActive) {
         onDismiss("cancel");
       } else if (!dismissed && timer === null && frame === null) {
