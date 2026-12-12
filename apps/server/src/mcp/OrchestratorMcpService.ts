@@ -167,6 +167,7 @@ import {
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
+  THREAD_CLI_JSON_CLIENT_LABEL,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
@@ -1130,6 +1131,7 @@ function threadBackgroundWork(
 }
 
 function threadPullRequests(
+  scope: McpInvocationScope,
   links: OrchestrationV2ThreadShell["pullRequests"],
   includeLinks = true,
 ): Pick<
@@ -1141,24 +1143,29 @@ function threadPullRequests(
   const open = visible.filter(
     (link) => link.snapshot?.state !== "merged" && link.snapshot?.state !== "closed",
   );
+  // The CLI cannot page via list_thread_pull_requests in this build. Include every visible
+  // link in JSON, keeping the short preview for agent contexts.
+  const listed =
+    scope.client?.label === THREAD_CLI_JSON_CLIENT_LABEL && !scope.client.linked
+      ? visible
+      : open
+          .toSorted(
+            (left, right) =>
+              Number(right.watch !== undefined) - Number(left.watch !== undefined) ||
+              threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left),
+          )
+          .slice(0, THREAD_PULL_REQUEST_PREVIEW_LIMIT);
   return {
-    pullRequests: open
-      .toSorted(
-        (left, right) =>
-          Number(right.watch !== undefined) - Number(left.watch !== undefined) ||
-          threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left),
-      )
-      .slice(0, THREAD_PULL_REQUEST_PREVIEW_LIMIT)
-      .map((link) => ({
-        host: normalizeThreadPullRequestKey(link).host,
-        repository: link.repository,
-        number: link.number,
-        url: link.url,
-        source: link.source,
-        state: link.snapshot?.state ?? null,
-        watching: link.watch !== undefined,
-        watchStartedAt: link.watch?.startedAt ?? null,
-      })),
+    pullRequests: listed.map((link) => ({
+      host: normalizeThreadPullRequestKey(link).host,
+      repository: link.repository,
+      number: link.number,
+      url: link.url,
+      source: link.source,
+      state: link.snapshot?.state ?? null,
+      watching: link.watch !== undefined,
+      watchStartedAt: link.watch?.startedAt ?? null,
+    })),
     pullRequestCount: visible.length,
     openPullRequestCount: open.length,
   };
@@ -1200,7 +1207,7 @@ function listItemFromShell(
     runtimeMode: shell.runtimeMode,
     interactionMode: shell.interactionMode,
     linkedPullRequest: shell.linkedPullRequest ?? null,
-    ...threadPullRequests(shell.pullRequests),
+    ...threadPullRequests(scope, shell.pullRequests),
     ...threadSettlement(shell),
     ...threadSnooze(shell, nowMs),
     pinned: shell.pinnedAt != null,
@@ -1338,12 +1345,13 @@ function detailActiveRunId(
 }
 
 function threadDetailPullRequests(
+  scope: McpInvocationScope,
   links: OrchestrationV2ThreadShell["pullRequests"],
   firstPage: boolean,
 ): Pick<OrchestratorMcpThreadDetail, "pullRequests" | "pullRequestCount" | "openPullRequestCount"> {
-  const summary = threadPullRequests(links, firstPage);
+  const summary = threadPullRequests(scope, links, firstPage);
   if ((summary.pullRequestCount ?? 0) === 0) return {};
-  if (!firstPage || (summary.openPullRequestCount ?? 0) === 0) {
+  if (!firstPage || (summary.pullRequests?.length ?? 0) === 0) {
     return { pullRequestCount: summary.pullRequestCount };
   }
   return summary;
@@ -1381,7 +1389,7 @@ function threadDetail(
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
     linkedPullRequest: projection.thread.linkedPullRequest ?? null,
-    ...threadDetailPullRequests(projection.thread.pullRequests, firstPage),
+    ...threadDetailPullRequests(scope, projection.thread.pullRequests, firstPage),
     titleRegeneration:
       projection.thread.titleRegeneration === undefined ||
       projection.thread.titleRegeneration === null

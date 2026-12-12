@@ -6,7 +6,6 @@ import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   PI_T3_COMPACTION_EXTENSION_SOURCE,
@@ -100,7 +99,7 @@ describe("Pi orchestration prompt section", () => {
       assert.isDefined(result);
       assert.isTrue(result!.systemPrompt.startsWith(`${event.systemPrompt}\n\n`));
       assert.include(result!.systemPrompt, "orchestrator_capabilities");
-      assert.include(result!.systemPrompt, PULL_REQUEST_LINKING_INSTRUCTIONS);
+      assert.notInclude(result!.systemPrompt, "<pull_request_linking>");
       assert.include(result!.systemPrompt, "## T3 Code browser");
       const withoutBrowser = await loadMcpBridge();
       assert.notInclude(
@@ -128,7 +127,7 @@ describe("Pi orchestration prompt section", () => {
       );
     assert.isUndefined(await start());
     assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
-    assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+    assert.notInclude(sections.t3_code_orchestration, "<pull_request_linking>");
 
     bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
     await start();

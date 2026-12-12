@@ -99,9 +99,7 @@ export const antigravitySteersWithPrompt = (
   return parsed !== undefined && compareAntigravityVersions(parsed, PROMPT_STEERING_RELEASE) >= 0;
 };
 
-export const antigravityAppendsSystemPrompt = (
-  initializeResult: EffectAcpSchema.InitializeResponse,
-) => {
+const antigravityAppendsSystemPrompt = (initializeResult: EffectAcpSchema.InitializeResponse) => {
   const extension = initializeResult.agentCapabilities?._meta?.antigravity;
   return (
     Predicate.isObject(extension) &&
