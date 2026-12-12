@@ -639,9 +639,7 @@ const SUMMARY: Record<PullRequestWatchChange["kind"], string> = {
 };
 
 const WATCHING_CLOSING =
-  "Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.";
-const WATCHING_CLOSING_PLURAL =
-  "Look into each item and act on it as your task requires. Each PR T3 Code still watches stays linked and watched, so do not link, watch, or list them again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request for each first so the thread returns to their inbox.";
+  "Look into each item and act on it as your task requires. End your turn when you are done, and T3 Code wakes you on the next change.";
 
 /** Only the agent knows whether its reply leaves something open once the thread can settle. */
 export const PULL_REQUEST_ENDED_CLOSING =
@@ -659,7 +657,7 @@ export function combinePullRequestWatchWakes(
   if (wakes.length === 1) return wakes[0];
   const closings = [
     [`\n\n${PULL_REQUEST_ENDED_CLOSING}`, PULL_REQUEST_ENDED_CLOSING],
-    [`\n\n${WATCHING_CLOSING}`, WATCHING_CLOSING_PLURAL],
+    [`\n\n${WATCHING_CLOSING}`, WATCHING_CLOSING],
   ] as const;
   const outcomes = wakes.map((wake) => wake.notification.outcome);
   return {
@@ -699,10 +697,7 @@ export function pullRequestWatchEndMessage(input: {
       ].join("")
     : "was closed without merging";
   return {
-    text: `${[
-      `Pull request #${input.number} (${input.url}) ${how}, so T3 Code stopped watching it.`,
-      ...(merged ? [] : ["If it is reopened, call watch_pull_request to watch it again."]),
-    ].join(" ")}\n\n${PULL_REQUEST_ENDED_CLOSING}`,
+    text: `Pull request #${input.number} (${input.url}) ${how}, so T3 Code stopped watching it.\n\n${PULL_REQUEST_ENDED_CLOSING}`,
     notification: {
       source: { kind: "monitor" },
       outcome: merged ? "completed" : "updated",
@@ -717,7 +712,7 @@ function watchText(number: number, url: string, lines: readonly string[], exhaus
     ...lines,
     "",
     exhausted
-      ? `T3 Code stopped watching after ${PULL_REQUEST_WATCH_WAKE_LIMIT} comment-only updates in a row. Call watch_pull_request to watch it again.`
+      ? `T3 Code stopped watching after ${PULL_REQUEST_WATCH_WAKE_LIMIT} comment-only updates in a row.`
       : WATCHING_CLOSING,
   ].join("\n");
 }
