@@ -303,10 +303,9 @@ it("tells the next completed turn about pull request watches Stop ended, once", 
     });
 
   assert.deepEqual(pending([initial]), [stopped]);
-  assert.equal(
-    stoppedPullRequestWatchesNote([stopped]).split("\n")[1],
-    "- #147 (https://github.com/acme/app/pull/147)",
-  );
+  const note = stoppedPullRequestWatchesNote([stopped]);
+  assert.notInclude(note, "watch_pull_request");
+  assert.equal(note.split("\n")[1], "- #147 (https://github.com/acme/app/pull/147)");
   // A /clear turn starts a fresh provider thread after Stop and never saw the old watch.
   assert.deepEqual(
     pending([initial, run(2, codexThread, { requestedAt: at(2) })], codexThread),

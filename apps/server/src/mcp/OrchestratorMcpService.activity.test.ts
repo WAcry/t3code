@@ -43,7 +43,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-import type * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
@@ -514,6 +514,23 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           const listed = result.thread.pullRequests ?? [];
           expect(listed.map((link) => link.number)).toEqual([2, 8, 7, 6, 5]);
           expect(result.thread.openPullRequestCount).toBe(7);
+          const cli = yield* service.readThread(
+            {
+              ...makeScope(),
+              thread: undefined,
+              client: {
+                sessionId: "cli",
+                label: McpInvocationContext.THREAD_CLI_JSON_CLIENT_LABEL,
+                access: "full-access",
+              },
+            },
+            { threadId: parentThreadId },
+          );
+          expect(cli.thread.pullRequests).toHaveLength(8);
+          expect(cli.thread.pullRequests).toContainEqual(
+            expect.objectContaining({ number: 1, state: "merged" }),
+          );
+          expect(cli.thread.openPullRequestCount).toBe(7);
           expect(listed.find((link) => link.number === 2)).toMatchObject({
             watching: true,
             watchStartedAt: "2026-08-04T11:30:00.000Z",
