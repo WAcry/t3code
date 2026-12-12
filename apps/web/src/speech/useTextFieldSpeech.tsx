@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import {
+  ComposerSpeechButton,
   ComposerDictationLevel,
   ComposerDictationLevelPill,
-  ComposerSpeechControls,
 } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { cn } from "~/lib/utils";
@@ -13,8 +14,11 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "./useDictationShortcut";
 import {
   useEnvironmentSpeechInput,
+  useSpeechUnavailableReason,
   type VoiceInputPersistentDraft,
 } from "./useEnvironmentSpeechInput";
+
+type DraftSelection = { readonly start: number; readonly end: number };
 
 /** Binds dictation to a plain textarea draft; the shortcut targets it only while it has focus. */
 export function useTextFieldSpeech(input: {
@@ -34,6 +38,8 @@ export function useTextFieldSpeech(input: {
     latest.current = input;
   });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  // Where the transcript will land; the field is read-only while dictating, so it holds still.
+  const [caret, setCaret] = useState<DraftSelection>({ start: 0, end: 0 });
   const speech = useEnvironmentSpeechInput({
     environmentId: input.environmentId,
     projectId: input.projectId,
@@ -42,14 +48,15 @@ export function useTextFieldSpeech(input: {
     persistentDraft: input.persistentDraft,
     disabled: input.disabled,
     offerSetup: false,
-    readsActivity: false,
     readDraft: () => {
       const field = latest.current.textareaRef.current;
       const cursor = field?.selectionStart ?? latest.current.text.length;
-      return {
-        text: field?.value ?? latest.current.text,
-        selection: { start: cursor, end: field?.selectionEnd ?? cursor },
-      };
+      const selection = { start: cursor, end: field?.selectionEnd ?? cursor };
+      setCaret((previous) =>
+        previous.start === selection.start && previous.end === selection.end ? previous : selection,
+      );
+      // The field shows the live transcript, so the draft comes from props, not the DOM.
+      return { text: latest.current.text, selection };
     },
     commitDraft: (text, selection) => {
       latest.current.onTextChange(text);
@@ -69,7 +76,31 @@ export function useTextFieldSpeech(input: {
     modelPickerOpen: false,
     targetRef: input.textareaRef,
   });
-  return { ...speech, ownerKey: input.ownerKey, shortcutLabel };
+  const unavailableReason = useSpeechUnavailableReason(speech);
+  return {
+    ...speech,
+    ownerKey: input.ownerKey,
+    shortcutLabel,
+    unavailableReason,
+    /** The draft with the live transcript streamed in at the caret, as the field should show it. */
+    displayText: withLiveTranscript(input.text, caret, speech.preview),
+  };
+}
+
+function withLiveTranscript(
+  text: string,
+  selection: DraftSelection,
+  preview: { readonly committed: string; readonly tentative: string } | null,
+) {
+  if (!preview) return text;
+  const snapshot = { ownerKey: "", text, selection, revision: 0 };
+  const result = resolveTranscriptCommit(
+    snapshot,
+    snapshot,
+    `${preview.committed}${preview.tentative}`,
+    "auto",
+  );
+  return result.kind === "commit" ? result.text : text;
 }
 
 export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
@@ -81,19 +112,24 @@ export function TextFieldSpeechControls({
   speech: TextFieldSpeech;
   disabled?: boolean;
 }) {
+  const showsMic = speech.available || speech.unavailableReason !== null;
   return (
     <>
-      {speech.available || speech.state.phase !== "idle" ? (
-        <ComposerSpeechControls
-          size="compact"
+      {showsMic ? (
+        <ComposerSpeechButton
           state={speech.state}
+          size="compact"
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
-          onStart={() => void speech.start()}
+          unavailableReason={speech.unavailableReason}
+          dictation={{
+            level: speech.level,
+            onStop: () => void speech.stop(),
+            onCancel: speech.cancel,
+            onSkipPostProcessing: speech.skipPostProcessing,
+          }}
           onPrewarm={speech.prewarm}
-          onStop={() => void speech.stop()}
-          onCancel={speech.cancel}
-          onSkipPostProcessing={speech.skipPostProcessing}
+          onStart={() => void speech.start()}
         />
       ) : null}
       <VoiceInputSetup

@@ -307,7 +307,7 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
     ]);
     if (ready === "closed" || cancelled || child.closed) return true;
     // The chat's file icons point at a sprite, which they find only in their own document.
-    ready[1].ensurePierreIconSprite(child.document);
+    ready[1].ensurePierreIconSpriteHost(child.document);
     const popout: ThreadPopout = {
       key,
       name,

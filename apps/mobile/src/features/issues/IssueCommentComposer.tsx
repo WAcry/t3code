@@ -24,7 +24,11 @@ import {
   useComposerChrome,
   useComposerTextStyle,
 } from "../../components/ComposerSurface";
-import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
+import {
+  ComposerInlineControl,
+  ComposerSendPill,
+  ComposerSendPillSlot,
+} from "../../components/ComposerToolbar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
@@ -125,11 +129,11 @@ export function IssueCommentComposer(props: {
     });
   };
   const sendButton = (
-    <ComposerActionButton
+    <ComposerSendPillSlot
       size={chrome.controlSize}
       accessibilityLabel={posting ? gt`Posting comment` : gt`Post comment`}
       icon="arrow.up"
-      variant="primary"
+      kind="action"
       disabled={!canSend}
       onPress={() => void send()}
     />
@@ -288,7 +292,7 @@ export function IssueCommentComposer(props: {
               >
                 {props.blocked}
               </Text>
-              {sendButton}
+              <ComposerSendPill size={chrome.controlSize}>{sendButton}</ComposerSendPill>
             </View>
           ) : (
             <>
@@ -308,8 +312,10 @@ export function IssueCommentComposer(props: {
                     style={{ paddingLeft: EDITOR_LEADING_INSET - 8 }}
                   >
                     <View className="min-w-0 flex-1 items-start">{audienceMenu}</View>
-                    {dictationButton}
-                    {sendButton}
+                    <ComposerSendPill size={chrome.controlSize}>
+                      {dictationButton}
+                      {sendButton}
+                    </ComposerSendPill>
                   </View>
                 </View>
               ) : (
@@ -341,8 +347,10 @@ export function IssueCommentComposer(props: {
                           : undefined
                       }
                     >
-                      {dictationButton}
-                      {sendButton}
+                      <ComposerSendPill size={chrome.controlSize}>
+                        {dictationButton}
+                        {sendButton}
+                      </ComposerSendPill>
                     </View>
                   </View>
                 </View>

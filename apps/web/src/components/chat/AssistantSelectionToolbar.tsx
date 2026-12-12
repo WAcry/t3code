@@ -80,7 +80,7 @@ export function AssistantSelectionToolbar({
       ) {
         event.preventDefault();
         event.stopPropagation();
-        citeButton.click();
+        if (!event.repeat) citeButton.click();
         return;
       }
     }
@@ -220,7 +220,7 @@ export function AssistantSelectionToolbar({
     };
   }, [hiddenThread, threadRef, view, viewport]);
 
-  if (!selection) return null;
+  if (!selection || hiddenThread) return null;
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
@@ -239,54 +239,85 @@ export function AssistantSelectionToolbar({
   };
   const { messageId } = selection.citation;
   const readable = readFromHere?.canRead(messageId) === true;
+  if (!onCite && !onAskInSideChat && !readable) return null;
   const read = () => {
     const { range } = selection.sourceAnchor;
     readFromHere?.read(messageId, range.startContainer, range.startOffset);
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  const handleToolbarKeyDown = (event: React.KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      dismiss();
+    }
+  };
+  if (!onAskInSideChat && !readable && onCite) {
+    return createPortal(
+      <div ref={toolbarRef} className="fixed z-50">
+        <Button
+          type="button"
+          size="xs"
+          variant="floating"
+          ref={citeButtonRef}
+          disabled={tooLong}
+          data-assistant-cite-action={tooLong ? "disabled" : "enabled"}
+          aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={cite}
+          onKeyDown={handleToolbarKeyDown}
+        >
+          <QuoteIcon aria-hidden="true" className="size-3.5" />
+          {tooLong
+            ? gt`Shorten selection`
+            : gt({ context: "verb, button that quotes the selected text" })`Cite`}
+        </Button>
+      </div>,
+      portalContainer ?? document.body,
+    );
+  }
   return createPortal(
     <div
       ref={toolbarRef}
       role="toolbar"
       aria-label={gt`Selection actions`}
-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      className="fixed z-50 flex flex-wrap items-center gap-0.5 rounded-control surface-popover p-0.5"
       onPointerDown={(event) => event.preventDefault()}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          dismiss();
-        }
-      }}
+      onKeyDown={handleToolbarKeyDown}
     >
       {onCite ? (
         <Button
-          ref={citeButtonRef}
           type="button"
-          size="sm"
           variant="ghost"
+          size="xs"
+          ref={citeButtonRef}
           disabled={tooLong}
-          data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
+          data-assistant-cite-action={tooLong ? "disabled" : "enabled"}
           aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
           onClick={cite}
         >
-          <QuoteIcon aria-hidden="true" />
+          <QuoteIcon aria-hidden="true" className="size-3.5" />
           {tooLong
             ? gt`Shorten selection`
             : gt({ context: "verb, button that quotes the selected text" })`Cite`}
         </Button>
       ) : null}
+      {onCite && (onAskInSideChat || readable) ? (
+        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
+      ) : null}
       {onAskInSideChat ? (
-        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
-          <MessagesSquareIcon aria-hidden="true" />
+        <Button type="button" variant="ghost" size="xs" disabled={tooLong} onClick={askInSideChat}>
+          <MessagesSquareIcon aria-hidden="true" className="size-3.5" />
           {gt`Ask in side chat`}
         </Button>
       ) : null}
+      {onAskInSideChat && readable ? (
+        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-divider" />
+      ) : null}
       {readable ? (
-        <Button type="button" size="sm" variant="ghost" onClick={read}>
-          <Volume2Icon aria-hidden="true" />
+        <Button type="button" variant="ghost" size="xs" onClick={read}>
+          <Volume2Icon aria-hidden="true" className="size-3.5" />
           {gt`Read from here`}
         </Button>
       ) : null}

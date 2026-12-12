@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadGroups } from "@t3tools/client-runtime/state/thread-groups";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useSortable } from "@dnd-kit/sortable";
@@ -9,12 +9,7 @@ import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
 import { useLayoutEffect, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import {
-  pickSnoozePreset,
-  resolveSnoozePresets,
-  snoozeWakeLabel,
-  type SnoozePreset,
-} from "../Sidebar.snooze";
+import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import type { ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
 import { T, part, plural, useGT, useMessages } from "gt-react";
@@ -45,6 +40,8 @@ import {
   SIDEBAR_SORTABLE_DRAG_ENABLED,
 } from "./SidebarThreadRow";
 import { Button } from "../ui/button";
+import { SidebarMenuButton } from "../ui/sidebar";
+import { StatusDot } from "../ui/status-dot";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
   Menu,
@@ -252,7 +249,7 @@ export function SidebarThreadGroup(props: {
       // The gap above is padding: the drag preview sums row heights and ignores margins.
       className={cn(
         "group/thread-group relative flex h-9 shrink-0 list-none items-center pt-1",
-        dragging && "z-20 rounded-md bg-sidebar shadow-lg",
+        dragging && "z-20 rounded-control bg-(--sidebar) shadow-dialog",
       )}
       style={{
         transform: props.contextDrag ? undefined : CSS.Translate.toString(transform),
@@ -277,7 +274,8 @@ export function SidebarThreadGroup(props: {
         setMenuOpen(true);
       }}
     >
-      <button
+      <SidebarMenuButton
+        size="project"
         type="button"
         data-sidebar-row={id}
         data-sidebar-parent={
@@ -285,42 +283,47 @@ export function SidebarThreadGroup(props: {
         }
         aria-expanded={!collapsed}
         onClick={props.onToggle}
-        className={cn(
-          // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
-          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          active
-            ? "text-sidebar-foreground"
-            : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
-        )}
+        className="min-w-0 flex-1"
       >
         <ChevronDownIcon
-          className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
+          className={cn(
+            "size-3 shrink-0 text-icon-muted transition-transform",
+            collapsed && "-rotate-90",
+          )}
         />
-        <span className="min-w-0 flex-1 truncate" dir={textDirection(group.name)}>
+        <span
+          dir={textDirection(group.name)}
+          className={cn(
+            "min-w-0 flex-1 truncate text-label",
+            active
+              ? "text-sidebar-foreground"
+              : "text-sidebar-foreground/75 group-hover/thread-group:text-sidebar-foreground",
+          )}
+        >
           {group.name}
         </span>
         {dot ? (
-          <span
-            className={cn(
-              "size-1.5 rounded-full",
+          <StatusDot
+            size="sm"
+            tone={
               dot === "attention"
-                ? "bg-warning"
+                ? "warning"
                 : dot === "failed"
-                  ? "bg-error"
+                  ? "danger"
                   : dot === "unread"
-                    ? "bg-success"
-                    : "bg-info",
-            )}
+                    ? "success"
+                    : "info"
+            }
           />
         ) : null}
         {sharedWake ? (
-          <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
+          <span className="flex shrink-0 items-center gap-1 text-meta text-info-foreground">
             <ClockIcon className="size-3" />
             {sharedWake}
           </span>
         ) : null}
         {pullRequestCount > 0 ? (
-          <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
+          <span className="flex shrink-0 items-center gap-0.5 text-meta text-secondary-label tabular-nums">
             <PullRequestGlyph.pullRequest aria-hidden className="size-3" />
             <span aria-hidden>{pullRequestLabel}</span>
             <span className="sr-only">
@@ -336,14 +339,14 @@ export function SidebarThreadGroup(props: {
         ) : null}
         <span
           className={cn(
-            "min-w-3 text-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
+            "min-w-3 any-pointer-coarse:me-6.5 text-center text-meta text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
             menuOpen && "not-any-pointer-coarse:opacity-0",
           )}
         >
           {members.length}
           {props.outline.partial ? "+" : null}
         </span>
-      </button>
+      </SidebarMenuButton>
       <Menu
         open={menuOpen}
         onOpenChange={(open) => {

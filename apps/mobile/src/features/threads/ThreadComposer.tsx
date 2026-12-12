@@ -1,4 +1,3 @@
-import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -30,7 +29,7 @@ import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/n
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -62,6 +61,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { SurfaceFrame } from "../../components/ui/SurfaceFrame";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import {
   ComposerAttachmentStrip,
@@ -78,7 +78,11 @@ import {
   useCompactComposerEditor,
 } from "../../components/ComposerSurface";
 import { fileRoutePathSegments } from "../files/filePath";
-import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
+import {
+  ComposerInlineControl,
+  ComposerSendPill,
+  ComposerSendPillSlot,
+} from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
@@ -222,11 +226,11 @@ function SendActionButton(props: {
   const gt = useGT();
   const m = useMessages();
   const button = (
-    <ComposerActionButton
+    <ComposerSendPillSlot
       accessibilityLabel={props.accessibilityLabel}
       size={props.size}
+      kind="action"
       icon={presentation.icon}
-      variant="primary"
       disabled={props.disabled}
       onPress={() => props.onSend()}
     />
@@ -261,7 +265,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const messages = useMessages();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
-  const { themeVariables: materialTheme } = useAppearancePreferences();
+  const { surfaceTokens, themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
   const navigation = useNavigation();
   const foregroundColor = useUniwindTheme()["--color-foreground"];
@@ -460,6 +464,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   });
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
+    environmentId: props.environmentId,
     label: props.selectedThread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     selection: composerMenu.selection,
@@ -847,23 +852,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         {selectedProviderStatus?.compatibilityAdvisory?.message &&
         (selectedProviderStatus.compatibilityAdvisory.status === "unsupported" ||
           selectedProviderStatus.compatibilityAdvisory.status === "broken") ? (
-          <Text
-            accessibilityRole={
-              selectedProviderStatus.compatibilityAdvisory.status === "broken" ? "alert" : undefined
-            }
-            accessibilityLiveRegion={
-              selectedProviderStatus.compatibilityAdvisory.status === "broken"
-                ? "assertive"
-                : "polite"
-            }
-            className={
-              selectedProviderStatus.compatibilityAdvisory.status === "broken"
-                ? "bg-danger px-3 py-2 text-xs text-danger-foreground"
-                : "px-3 py-2 text-xs text-foreground"
-            }
-          >
-            {selectedProviderStatus.compatibilityAdvisory.message}
-          </Text>
+          selectedProviderStatus.compatibilityAdvisory.status === "broken" ? (
+            <View
+              accessibilityRole="alert"
+              accessibilityLiveRegion="assertive"
+              className="mb-2 rounded-2xl border border-danger-border bg-danger px-3.5 py-2.5"
+            >
+              <Text className="text-xs text-danger-foreground">
+                {selectedProviderStatus.compatibilityAdvisory.message}
+              </Text>
+            </View>
+          ) : (
+            <SurfaceFrame
+              tokens={surfaceTokens.card}
+              borderRadius={16}
+              className="mb-2"
+              contentClassName="px-3.5 py-2.5"
+            >
+              <View accessibilityLiveRegion="polite">
+                <Text className="text-xs text-foreground-secondary">
+                  {selectedProviderStatus.compatibilityAdvisory.message}
+                </Text>
+              </View>
+            </SurfaceFrame>
+          )
         ) : null}
         {/* The menu owns the popover. Let silence wait, but keep other errors dismissible. */}
         {dictationError && !showsCommandMenu ? (
@@ -872,11 +884,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </ComposerPopoverAnchor>
         ) : null}
         {modelUnavailable ? (
-          <Button
-            label={gt`Model unavailable. Open model settings.`}
-            tone="text"
-            onPress={openSettings}
-          />
+          <SurfaceFrame tokens={surfaceTokens.card} borderRadius={16} className="mb-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Model unavailable. Open model settings.`}
+              onPress={openSettings}
+              className="flex-row items-center gap-2 px-3.5 py-2.5 active:opacity-80"
+            >
+              <SymbolView
+                name="exclamationmark.circle"
+                size={14}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+              <Text className="min-w-0 flex-1 font-t3-medium text-xs text-foreground-secondary">
+                {gt`Model unavailable. Open model settings.`}
+              </Text>
+              <SymbolView
+                name="chevron.right"
+                size={11}
+                tintColorClassName="accent-icon-subtle"
+                type="monochrome"
+              />
+            </Pressable>
+          </SurfaceFrame>
         ) : null}
 
         <ComposerSurface
@@ -1159,51 +1190,60 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
-                <ComposerDictationButton
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  statusLabel={voicePresentation.statusLabel}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onStop={voiceInput.stop}
-                  onCancel={voiceInput.cancel}
-                />
-                {showStopAction && !dictationOwnsSend ? (
-                  <ComposerActionButton
+                <ComposerSendPill size={usesLargeControls ? "large" : "regular"}>
+                  <ComposerDictationButton
+                    statusLabel={voicePresentation.statusLabel}
+                    onStop={voiceInput.stop}
                     size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={gt`Stop agent`}
-                    icon="stop.fill"
-                    variant="danger"
-                    disabled={!props.canOperateThread}
-                    onPress={props.onStopThread}
+                    state={voiceInput.state}
+                    isAvailable={voiceInput.isAvailable}
+                    disabled={isSubmissionLocked}
+                    onStart={voiceInput.start}
+                    onCancel={voiceInput.cancel}
                   />
-                ) : showResumeAction && !dictationOwnsSend ? (
-                  <ComposerActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={gt`Resume thread`}
-                    icon="play"
-                    disabled={!props.canOperateThread || resumingQueue}
-                    onPress={() => void handleResumeQueue()}
-                  />
-                ) : (
-                  <SendActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={sendBlockedReason ?? sendLabel}
-                    presentation={sendPresentation}
-                    disabled={!canTapSend}
-                    onSend={isRecordingDictation ? handleDictationSend : handleSend}
-                  />
-                )}
+                  {showStopAction && !dictationOwnsSend ? (
+                    <ComposerSendPillSlot
+                      size={usesLargeControls ? "large" : "regular"}
+                      accessibilityLabel={gt`Stop agent`}
+                      kind="stop"
+                      disabled={!props.canOperateThread}
+                      onPress={props.onStopThread}
+                    />
+                  ) : showResumeAction && !dictationOwnsSend ? (
+                    <ComposerSendPillSlot
+                      size={usesLargeControls ? "large" : "regular"}
+                      accessibilityLabel={gt`Resume thread`}
+                      kind="action"
+                      icon="play"
+                      disabled={!props.canOperateThread || resumingQueue}
+                      onPress={() => void handleResumeQueue()}
+                    />
+                  ) : (
+                    <SendActionButton
+                      size={usesLargeControls ? "large" : "regular"}
+                      accessibilityLabel={sendBlockedReason ?? sendLabel}
+                      presentation={sendPresentation}
+                      disabled={!canTapSend}
+                      onSend={isRecordingDictation ? handleDictationSend : handleSend}
+                    />
+                  )}
+                </ComposerSendPill>
               </View>
             </View>
           </View>
         </ComposerSurface>
 
         {props.connectionState === "connected" && operateDenied ? (
-          <Text className="pt-2 text-xs text-foreground-muted">
-            <T>This connection cannot control this task. You can still edit your draft.</T>
-          </Text>
+          <SurfaceFrame
+            tokens={surfaceTokens.card}
+            borderRadius={16}
+            className="mt-2"
+            contentClassName="px-3.5 py-2"
+          >
+            <Text className="text-xs text-foreground-muted">
+              <T>This connection cannot control this task. You can still edit your draft.</T>
+            </Text>
+          </SurfaceFrame>
         ) : null}
       </Animated.View>
 

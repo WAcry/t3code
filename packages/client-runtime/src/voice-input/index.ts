@@ -1,6 +1,8 @@
 export {
   VoiceInputController,
+  MOBILE_VOICE_INPUT_BEHAVIOR,
   MICROPHONE_PERMISSION_ERROR,
+  resolveTranscriptCommit,
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
