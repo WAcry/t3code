@@ -860,13 +860,6 @@ export interface AcpAdapterFlavor {
    * override, screenshot turns fail before `session/prompt`.
    */
   readonly supportsImagePrompts?: boolean;
-  /**
-   * True when this session's native system prompt carries T3's PR-linking instructions, so
-   * turns omit them. Must use the same negotiated check that sent them on session setup.
-   */
-  readonly sessionCarriesPullRequestLinking?: (
-    initializeResult: EffectAcpSchema.InitializeResponse,
-  ) => boolean;
 }
 
 /**
@@ -11940,7 +11933,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   ? {}
                   : { previousState: instructionState }),
               });
-          const sessionSetup = yield* Ref.get(activeSessionSetup);
           // The live value includes the agent's default; only the spec's category is named as effort.
           const thoughtLevel = (yield* runtime.getConfigOptions).find(
             (option) => option.type === "select" && option.category === "thought_level",
@@ -11952,9 +11944,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             reasoningEffort:
               thoughtLevel?.type === "select" ? thoughtLevel.currentValue : undefined,
             runtimePolicy: turnInput.runtimePolicy,
-            pullRequestLinking:
-              sessionSetup === null ||
-              flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
           });
           const runtimeInstructionsDigest = runtimeInstructionDigest(runtimeInstructions);
           // The agent keeps its own history, so resend only after compaction or when the text changes.

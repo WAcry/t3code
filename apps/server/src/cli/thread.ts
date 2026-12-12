@@ -45,6 +45,7 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { THREAD_CLI_JSON_CLIENT_LABEL } from "../mcp/McpInvocationContext.ts";
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -301,7 +302,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const issued = yield* Effect.acquireRelease(
       environmentAuth.issueMcpClientSession({
-        label: flags.clientLabel ?? "t3 thread cli",
+        label: flags.clientLabel ?? (flags.json ? THREAD_CLI_JSON_CLIENT_LABEL : "t3 thread cli"),
         // The CLI runs as the machine's owner. New threads still start at
         // the project's default mode, never at this ceiling by default.
         access: "full-access",
@@ -350,7 +351,7 @@ const ThreadPullRequestPage = Schema.Struct({
   nextCursor: Schema.NullOr(Schema.String),
 });
 
-/** Thread results preview at most 5 open pull requests; --json prints every linked one. */
+/** Older servers only preview open PRs in thread results. This server returns all links for CLI JSON. */
 const withAllPullRequests = Effect.fn("cli.thread.withAllPullRequests")(function* <
   T extends Pick<OrchestratorMcpThreadListRow, "threadId" | "pullRequests" | "pullRequestCount">,
 >(tools: ThreadTools, thread: T) {
