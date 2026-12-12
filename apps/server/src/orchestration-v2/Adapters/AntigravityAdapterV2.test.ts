@@ -4876,7 +4876,7 @@ describe("AntigravityAdapterV2 runtime restart", () => {
 
 describe("AntigravityAdapterV2 session system prompt", () => {
   it.effect.each(["1.5.1"])(
-    "carries PR linking once per turn on %s, which does not advertise a system prompt append",
+    "keeps runtime identity without PR linking instructions on %s",
     (agentVersion) =>
       Effect.gen(function* () {
         const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -4995,7 +4995,7 @@ describe("AntigravityAdapterV2 session system prompt", () => {
         // Identity stays per turn either way.
         assert.include(sent, "through the Antigravity harness, as gemini-test-low");
         assert.notInclude(append, "systemPrompt");
-        assert.include(sent, "<pull_request_linking>");
+        assert.notInclude(sent, "<pull_request_linking>");
       }).pipe(Effect.provide(layerSession)),
   );
 });

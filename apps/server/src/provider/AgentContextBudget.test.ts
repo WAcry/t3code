@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -16,7 +16,6 @@ import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
-import { GitManager } from "../git/GitManager.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { McpSignIn } from "../mcpApps/McpSignIn.ts";
@@ -24,6 +23,9 @@ import { TaskFolders } from "../workspace/TaskFolders.ts";
 import { WorkspaceFolders } from "../workspace/WorkspaceFolders.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { liveThreadsLayer } from "../mcp/McpToolAccess.testkit.ts";
+import { IssuesToolkit } from "../mcp/toolkits/issues/tools.ts";
+import { PullRequestsToolkit } from "../mcp/toolkits/pullRequests/tools.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import {
   CLAUDE_PROVIDER,
@@ -31,7 +33,6 @@ import {
 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import { ProviderAdapterRegistryV2 } from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import { ThreadIssueService } from "../orchestration-v2/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadImportService } from "../orchestration-v2/ThreadImportService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
@@ -47,9 +48,6 @@ import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import { ProjectCloneTracker } from "../project/ProjectCloneTracker.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import { ProjectSetupScriptRunner } from "../project/ProjectSetupScriptRunner.ts";
-import { IssueService } from "../issue/IssueService.ts";
-import { PullRequestReviewGuideService } from "../pullRequest/PullRequestReviewGuideService.ts";
-import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { SecretRequests } from "../secrets/SecretRequests.ts";
 import { FeedbackStore } from "../feedback/FeedbackStore.ts";
@@ -77,7 +75,6 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(McpSignIn)({}),
   Layer.mock(TaskFolders)({}),
   Layer.mock(WorkspaceFolders)({}),
-  Layer.mock(IssueService)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
   Layer.mock(McpProviderSessions)({}),
   ThreadViewers.layer,
@@ -94,9 +91,6 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProjectSetupScriptRunner)({}),
   Layer.mock(ProviderAdapterRegistryV2)({}),
   Layer.mock(ProviderRegistry)({}),
-  Layer.mock(PullRequestReviewGuideService)({}),
-  Layer.mock(PullRequestService)({}),
-  Layer.mock(GitManager)({}),
   Layer.mock(RemoteDelegation)({}),
   Layer.mock(ScheduledTaskService)({}),
   Layer.mock(SecretRequests)({}),
@@ -107,7 +101,6 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ServerSecretStore)({}),
   Layer.mock(ServerSettingsService)({}),
   Layer.mock(SourceControlRepositoryService)({}),
-  Layer.mock(ThreadIssueService)({}),
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadImportService)({}),
   HandoffTestkit.layerUnused,
@@ -145,6 +138,80 @@ const codexAdditionalContext = () =>
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
+);
+
+const disabledTools = [
+  ...Object.keys(PullRequestsToolkit.tools),
+  ...Object.keys(IssuesToolkit.tools),
+];
+
+it.effect("cannot discover or invoke forge tools even with an old thread's capabilities", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const clientInfo = { name: "mcp-test", version: "1.0" };
+    const protocolVersion = "2025-06-18";
+    const client = McpSchema.McpServerClient.of({
+      clientId: 1,
+      clientCapabilities: {},
+      clientInfo,
+      protocolVersion,
+      initializePayload: { clientInfo, protocolVersion, capabilities: {} },
+      getClient: Effect.die("unused"),
+    });
+    const scope: McpInvocationContext.McpThreadInvocationScope = {
+      environmentId: EnvironmentId.make("test"),
+      requestNamespace: "test",
+      thread: {
+        threadId: ThreadId.make("test"),
+        providerSessionId: "test",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration", "pull-requests", "issues"]),
+      toolExposure: "deferred-proxy",
+      issuedAt: 1,
+    };
+    const call = (name: string, args: Record<string, unknown>) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const available = yield* call("tool_search", { query: "delegate_task" });
+    expect(available.structuredContent).toMatchObject({
+      tools: expect.arrayContaining([expect.objectContaining({ name: "delegate_task" })]),
+    });
+    for (const name of disabledTools) {
+      const search = yield* call("tool_search", { query: name });
+      expect(search.structuredContent).toEqual({ tools: [] });
+      const direct = yield* Effect.flip(call(name, {}));
+      const proxy = yield* Effect.flip(call("tool_call", { name, arguments: {} }));
+      expect(direct.message).toBe(`Tool '${name}' not found`);
+      expect(proxy.message).toBe(direct.message);
+    }
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerToolSearch.pipe(
+        Layer.provide(liveThreadsLayer),
+        Layer.provideMerge(layerAdvertisedTools),
+      ),
+    ),
+  ),
+);
+
+it.effect("omits the PR, CI and issue tools and their instructions from agent sessions", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const registered = new Set(server.tools.map(({ tool }) => tool.name));
+    expect(registered.has("delegate_task")).toBe(true);
+    expect(disabledTools.filter((name) => registered.has(name))).toEqual([]);
+    for (const prompt of [claudeSystemAppend(), codexAdditionalContext()]) {
+      expect(prompt).toContain("<runtime_info>");
+      expect(prompt).not.toContain("<pull_request_linking>");
+      for (const name of disabledTools) expect(prompt).not.toContain(name);
+    }
+  }).pipe(Effect.provide(layerAdvertisedTools)),
 );
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
