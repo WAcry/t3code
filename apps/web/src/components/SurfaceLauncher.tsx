@@ -6,12 +6,12 @@ import {
   Globe2,
   MessagesSquare,
   Smartphone,
-  SquarePen,
   TerminalSquare,
 } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
 import {
   type ComponentType,
+  type KeyboardEventHandler,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -24,27 +24,12 @@ import {
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
-import {
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "~/components/ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { observeResize } from "~/lib/observeResize";
 import { openLayerMatches } from "~/lib/openLayers";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { registerCommands } from "~/shortcuts/dispatcher";
-
-import {
-  DraftProjectGroupLabel,
-  DraftProjectRow,
-  DraftProjectRowSlots,
-} from "./chat/DraftHeroHeadline";
 
 /** What a launcher can open for a thread. */
 export type LauncherSurfaceKind =
@@ -72,77 +57,66 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   .concat('[data-context-menu="true"]')
   .join(",");
 
-/** The surfaces a launcher offers, in its order, with their letter and one-line hint. */
+/** The surfaces a launcher offers, in its order, with their shortcut keys. */
 export const SURFACE_LAUNCHER_ENTRIES: ReadonlyArray<{
   readonly kind: LauncherSurfaceKind;
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }>;
   readonly shortcut: string;
-  /** Why it is unavailable, on the row in place of its detail. */
-  readonly hint: string;
 }> = [
   {
     kind: "browser",
     label: msg("Browser"),
     icon: Globe2,
     shortcut: "B",
-    hint: msg("Only available in the desktop app."),
   },
   {
     kind: "terminal",
     label: msg("Terminal"),
     icon: TerminalSquare,
     shortcut: "T",
-    hint: msg("Available when a project is open."),
   },
   {
     kind: "files",
     label: msg("Files"),
     icon: Files,
     shortcut: "F",
-    hint: msg("Available when a project is open."),
   },
   {
     kind: "diff",
     label: msg("Diff"),
     icon: FileDiff,
     shortcut: "D",
-    hint: msg("Available for Git repositories."),
   },
   {
     kind: "pull-request",
     label: msg("Pull request"),
     icon: PullRequestGlyph.pullRequest,
     shortcut: "P",
-    hint: msg("No pull request on this branch yet."),
   },
   {
     kind: "pull-requests",
     label: msg("Linked items"),
     icon: PullRequestGlyph.link,
     shortcut: "L",
-    hint: msg("No linked items available."),
   },
   {
     kind: "side-chat",
     label: msg("Side chat"),
     icon: MessagesSquare,
     shortcut: "S",
-    hint: msg("Available after the first message."),
   },
   {
     kind: "device",
     label: msg("Device"),
     icon: Smartphone,
     shortcut: "M",
-    hint: msg("Available from a thread."),
   },
   {
     kind: "subagents",
     label: msg("Subagents"),
     icon: Bot,
     shortcut: "A",
-    hint: msg("No subagents in this thread yet."),
   },
 ];
 
@@ -150,136 +124,7 @@ export interface SurfaceLauncherAction {
   readonly kind: LauncherSurfaceKind;
   readonly shortcut: string;
   readonly available: boolean;
-  /** Shown on the row while unavailable; defaults to the surface's hint. */
-  readonly disabledReason?: string;
   readonly onClick: () => void;
-}
-
-export interface SurfaceMenuAction {
-  readonly kind: LauncherSurfaceKind | "new-thread";
-  readonly label: string;
-  readonly icon: ComponentType<{ className?: string }>;
-  readonly shortcut: string;
-  readonly available: boolean;
-  readonly disabledReason?: string | undefined;
-  readonly onClick: () => void;
-}
-
-/** The "+" menus' rows: a new thread when offered, then the launcher's surfaces in its order. */
-export function surfaceMenuActions(input: {
-  readonly onNewThread?: (() => void) | undefined;
-  readonly surfaces: Partial<
-    Record<
-      LauncherSurfaceKind,
-      {
-        readonly available: boolean;
-        readonly disabledReason?: string | undefined;
-        readonly onClick: () => void;
-      }
-    >
-  >;
-}): SurfaceMenuAction[] {
-  const actions: SurfaceMenuAction[] = input.onNewThread
-    ? [
-        {
-          kind: "new-thread",
-          label: msg("New thread"),
-          icon: SquarePen,
-          shortcut: "N",
-          available: true,
-          onClick: input.onNewThread,
-        },
-      ]
-    : [];
-  for (const entry of SURFACE_LAUNCHER_ENTRIES) {
-    const surface = input.surfaces[entry.kind];
-    if (!surface) continue;
-    actions.push({
-      kind: entry.kind,
-      label: entry.label,
-      icon: entry.icon,
-      shortcut: entry.shortcut,
-      available: surface.available,
-      disabledReason: surface.disabledReason,
-      onClick: surface.onClick,
-    });
-  }
-  return actions;
-}
-
-function MenuKbd(props: { readonly shortcut: string }) {
-  return (
-    <span className="ms-auto shrink-0 ps-4">
-      <Kbd>{props.shortcut}</Kbd>
-    </span>
-  );
-}
-
-/**
- * The rows of a "+" menu. Browser offers its profiles as a submenu once
- * there is more than one, as the launcher's chevron does.
- */
-export function SurfaceMenuItems(props: {
-  readonly actions: readonly SurfaceMenuAction[];
-  readonly browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  readonly onAddBrowserInProfile: (profileId: string) => void;
-  readonly onClose: () => void;
-}) {
-  const messages = useMessages();
-  return props.actions.map((action) => {
-    const Icon = action.icon;
-    if (action.kind === "browser" && action.available && props.browserProfiles.length > 1) {
-      return (
-        <MenuSub key={action.kind}>
-          <MenuSubTrigger
-            className="[&>svg:last-child]:ms-0"
-            aria-keyshortcuts={action.shortcut}
-            onClick={(event) => {
-              const pointerType =
-                "pointerType" in event.nativeEvent &&
-                typeof event.nativeEvent.pointerType === "string"
-                  ? event.nativeEvent.pointerType
-                  : undefined;
-              if (pointerType === "touch") return;
-              props.onClose();
-              action.onClick();
-            }}
-          >
-            <Icon />
-            {messages(action.label)}
-            <MenuKbd shortcut={action.shortcut} />
-          </MenuSubTrigger>
-          <MenuSubPopup className="max-w-56">
-            {props.browserProfiles.map((profile) => (
-              <MenuItem key={profile.id} onClick={() => props.onAddBrowserInProfile(profile.id)}>
-                <span className="min-w-0 truncate">{profile.name}</span>
-              </MenuItem>
-            ))}
-          </MenuSubPopup>
-        </MenuSub>
-      );
-    }
-    const item = (
-      <MenuItem
-        key={action.kind}
-        className={!action.available ? "data-disabled:pointer-events-auto" : undefined}
-        onClick={action.onClick}
-        disabled={!action.available}
-        aria-keyshortcuts={action.shortcut}
-      >
-        <Icon />
-        {messages(action.label)}
-        <MenuKbd shortcut={action.shortcut} />
-      </MenuItem>
-    );
-    if (action.available || !action.disabledReason) return item;
-    return (
-      <Tooltip key={action.kind}>
-        <TooltipTrigger render={item} />
-        <TooltipPopup side="top">{action.disabledReason}</TooltipPopup>
-      </Tooltip>
-    );
-  });
 }
 
 type SurfaceShortcutEvent = Pick<
@@ -288,9 +133,10 @@ type SurfaceShortcutEvent = Pick<
 > &
   Partial<Pick<KeyboardEvent, "code" | "getModifierState">>;
 
-export function surfaceShortcutActionForKey<
-  const Action extends { available: boolean; shortcut: string },
->(actions: readonly Action[], event: SurfaceShortcutEvent): Action | null {
+function surfaceShortcutActionForKey<const Action extends { available: boolean; shortcut: string }>(
+  actions: readonly Action[],
+  event: SurfaceShortcutEvent,
+): Action | null {
   if (event.defaultPrevented || event.isComposing) return null;
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
   const key = surfaceShortcutKey(event);
@@ -382,13 +228,11 @@ export function useSurfaceLauncherKeys(input: {
   readonly activeRef: RefObject<boolean>;
   readonly actions: readonly SurfaceLauncherAction[];
   readonly onClose: (() => void) | undefined;
-  /** False while the panel that holds the launcher closes, so its keys stop at once. */
-  readonly enabled?: boolean;
 }): void {
   const { launcherRef, activeRef } = input;
   const view = useOwnerWindow();
   const handler = useEffectEvent((event: KeyboardEvent) => {
-    if (input.enabled === false || !activeRef.current) return;
+    if (!activeRef.current) return;
     if (openLayerMatches(LAUNCHER_SHORTCUT_BLOCKING_LAYERS, view.document)) return;
     if (moveLauncherFocus(launcherRef.current, event)) {
       event.preventDefault();
@@ -456,73 +300,46 @@ function BrowserProfileChooser(props: {
   );
 }
 
-/**
- * The "Open a surface" rows, in the new thread hero's style. Unavailable
- * surfaces stay visible with a one-line reason. The browser row offers its
- * profiles once there is more than one to choose between.
- */
-export function SurfaceLauncherRows(props: {
-  readonly actions: readonly SurfaceLauncherAction[];
-  readonly browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  readonly onAddBrowserInProfile: (profileId: string) => void;
-}) {
-  const gt = useGT();
-  const messages = useMessages();
-  return (
-    <>
-      <DraftProjectGroupLabel>{gt`Open a surface`}</DraftProjectGroupLabel>
-      {SURFACE_LAUNCHER_ENTRIES.map((entry) => {
-        const action = props.actions.find((candidate) => candidate.kind === entry.kind);
-        if (!action) return null;
-        const Icon = entry.icon;
-        // Same choice the tab bar's "+" menu offers: the row opens the
-        // default profile, the chevron picks another.
-        const profileChooser =
-          entry.kind === "browser" && action.available && props.browserProfiles.length > 1 ? (
-            <BrowserProfileChooser
-              browserProfiles={props.browserProfiles}
-              onAddBrowserInProfile={props.onAddBrowserInProfile}
-            />
-          ) : null;
-        return (
-          <DraftProjectRow
-            key={entry.kind}
-            icon={<Icon className="size-4 shrink-0 text-muted-foreground" />}
-            label={messages(entry.label)}
-            detail={action.available ? "" : (action.disabledReason ?? messages(entry.hint))}
-            shortcut={entry.shortcut}
-            disabled={!action.available}
-            action={profileChooser}
-            onSelect={action.onClick}
-          />
-        );
-      })}
-    </>
-  );
-}
-
-function SurfaceLauncherCell(props: {
+/** The first button is the row's keyboard target. Keep the pin and
+ * profile menu beside it so activating them cannot open the row. */
+export function LauncherRow(props: {
   readonly icon: ReactNode;
   readonly label: ReactNode;
   readonly detail?: ReactNode;
-  readonly shortcut: string;
+  readonly shortcut?: string | null;
   readonly action?: ReactNode;
+  readonly selected?: boolean;
   readonly onSelect: () => void;
+  readonly onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 }) {
   return (
-    <DraftProjectRowSlots.Root>
-      <DraftProjectRowSlots.Button onClick={props.onSelect}>
+    <div
+      role="listitem"
+      data-selected={props.selected ? "" : undefined}
+      onKeyDown={props.onKeyDown}
+      className="group/row relative flex h-8.5 shrink-0 items-center rounded-item hover:bg-accent data-selected:bg-accent has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-inset has-[>button:focus-visible]:ring-ring"
+    >
+      <button
+        type="button"
+        aria-current={props.selected ? "true" : undefined}
+        onClick={props.onSelect}
+        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-item px-2.5 text-left outline-none"
+      >
         {props.icon}
-        <DraftProjectRowSlots.Label>{props.label}</DraftProjectRowSlots.Label>
-        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 ps-3.5 text-dim-foreground text-meta">
-          {props.detail ? <span className="shrink-0 whitespace-nowrap">{props.detail}</span> : null}
-          <Kbd>{props.shortcut}</Kbd>
+        <span className="min-w-0 shrink truncate font-medium text-label text-foreground">
+          {props.label}
         </span>
-      </DraftProjectRowSlots.Button>
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-dim-foreground text-meta">
+          {props.detail}
+          {props.shortcut ? <Kbd>{props.shortcut}</Kbd> : null}
+        </span>
+      </button>
       {props.action ? (
-        <DraftProjectRowSlots.Action>{props.action}</DraftProjectRowSlots.Action>
+        <span className="flex shrink-0 pe-2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+          {props.action}
+        </span>
       ) : null}
-    </DraftProjectRowSlots.Root>
+    </div>
   );
 }
 
@@ -554,7 +371,7 @@ function PullRequestCell(props: { readonly row: LauncherPullRequestRow }) {
     return observeResize(cell ? [grid, cell] : grid, fit);
   }, []);
   return (
-    <SurfaceLauncherCell
+    <LauncherRow
       icon={<PullRequestGlyph.pullRequest className="size-4 shrink-0 text-muted-foreground" />}
       label={
         <span ref={labelRef} className="group/pr-label">
@@ -599,7 +416,7 @@ export function SurfaceLauncherGrid(props: {
           if (!action?.available) return null;
           const Icon = entry.icon;
           return (
-            <SurfaceLauncherCell
+            <LauncherRow
               key={entry.kind}
               icon={<Icon className="size-4 shrink-0 text-muted-foreground" />}
               label={messages(entry.label)}
@@ -635,15 +452,13 @@ export function launcherFocusTarget(launcher: HTMLElement): HTMLElement {
 /**
  * The launcher's element, focused on mount when its pane has focus. In the
  * layout strip a plain focus() scrolls the strip, so it never scrolls.
- * `focusFirstRow` puts the keyboard on the selected row, or the first, so
+ * Put the keyboard on the selected row, or the first, so
  * Enter picks it.
  */
 export function useLauncherElement(
   activeRef: RefObject<boolean>,
-  focusFirstRow: boolean,
 ): [RefObject<HTMLDivElement | null>, (node: HTMLDivElement | null) => void] {
   const launcherRef = useRef<HTMLDivElement | null>(null);
-  const focusFirstRowRef = useRef(focusFirstRow);
   // Stable identity so React only runs this callback ref on mount/unmount;
   // an inline arrow would re-attach and re-focus on every render.
   const [attach] = useState(() => (node: HTMLDivElement | null) => {
@@ -653,8 +468,7 @@ export function useLauncherElement(
     // Focus held outside the strip (the palette, the sidebar's search) stays.
     if (active && active !== node.ownerDocument.body && !active.closest("[data-layout-strip]"))
       return;
-    const target = focusFirstRowRef.current ? launcherFocusTarget(node) : node;
-    target.focus({ preventScroll: true });
+    launcherFocusTarget(node).focus({ preventScroll: true });
   });
   return [launcherRef, attach];
 }

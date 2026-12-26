@@ -7,7 +7,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
@@ -48,23 +48,16 @@ try {
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
 
-const macosMajorVersion =
-  clientPlatform === "darwin" ? Number.parseInt(process.getSystemVersion()) : 0;
-
 if (clientPlatform === "darwin") {
   // Native buttons ignore Chromium zoom; reserve native points even after reload.
-  const syncWindowGeometry = () => {
-    const rootStyle = document.documentElement.style;
-    const zoomFactor = webFrame.getZoomFactor();
-    rootStyle.setProperty("--desktop-window-controls-inset", `${90 / zoomFactor}px`);
-    // Measured from macOS 27 window captures; earlier releases draw other corners.
-    if (macosMajorVersion >= 27) {
-      rootStyle.setProperty("--desktop-window-corner-radius", `${31.5 / zoomFactor}px`);
-      rootStyle.setProperty("--desktop-window-corner-shape", "superellipse(2.12)");
-    }
+  const syncWindowControlInset = () => {
+    document.documentElement.style.setProperty(
+      "--desktop-window-controls-inset",
+      `${90 / webFrame.getZoomFactor()}px`,
+    );
   };
-  window.addEventListener("DOMContentLoaded", syncWindowGeometry, { once: true });
-  window.addEventListener("resize", syncWindowGeometry);
+  window.addEventListener("DOMContentLoaded", syncWindowControlInset, { once: true });
+  window.addEventListener("resize", syncWindowControlInset);
 }
 
 const syncHtmlFullscreen = () => {
@@ -143,6 +136,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
+  onSystemResume: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
+  },
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_BEGIN_CHANNEL, handler);
@@ -153,6 +151,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
+  flushLocalStorage: () => ipcRenderer.invoke(IpcChannels.FLUSH_LOCAL_STORAGE_CHANNEL),
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
   allowThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL, name),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
@@ -174,8 +173,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     }
     return result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>;
   },
-  getLocalEnvironmentBearerToken: () =>
-    ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
+  getLocalEnvironmentBearerToken: (rejectedToken) =>
+    ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL, rejectedToken),
   getLocalEnvironmentEnabled: () => {
     cachedLocalEnvironmentEnabled ??=
       ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false;
@@ -277,7 +276,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.PICK_PROJECT_FAVICON_CHANNEL, initialPath),
   pickThemeFiles: () => ipcRenderer.invoke(IpcChannels.PICK_THEME_FILES_CHANNEL, undefined),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),
-  setBlackChrome: (enabled) => ipcRenderer.invoke(IpcChannels.SET_BLACK_CHROME_CHANNEL, enabled),
   showContextMenu: (items, position, source) =>
     ipcRenderer.invoke(IpcChannels.CONTEXT_MENU_CHANNEL, {
       items,
@@ -291,8 +289,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   startFileDrag: (input) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, input),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
+  ...(clientPlatform === "linux" && (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP)
+    ? { takeWslImagePaste: () => ipcRenderer.invoke(IpcChannels.TAKE_WSL_IMAGE_PASTE_CHANNEL) }
+    : {}),
   writeClipboardPng: (png: Uint8Array) =>
     ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
+  copyFile: (input) => ipcRenderer.invoke(IpcChannels.COPY_FILE_CHANNEL, input),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   appleSpeech: {
@@ -369,8 +371,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, wrappedListener);
     };
   },
-  setWindowButtonsVisible: (visible) =>
-    ipcRenderer.invoke(IpcChannels.SET_WINDOW_BUTTONS_VISIBLE_CHANNEL, visible),
+  onWindowHiddenStateChange: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, hidden: unknown) => {
+      if (typeof hidden === "boolean") listener(hidden);
+    };
+
+    ipcRenderer.on(IpcChannels.WINDOW_HIDDEN_STATE_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.WINDOW_HIDDEN_STATE_CHANNEL, wrappedListener);
+    };
+  },
   getUpdateState: () => ipcRenderer.invoke(IpcChannels.UPDATE_GET_STATE_CHANNEL),
   setUpdateChannel: (channel, minimumVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_SET_CHANNEL_CHANNEL, { channel, minimumVersion }),
@@ -429,6 +439,22 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   preview: {
     setForwardedShortcuts: (shortcuts) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_FORWARDED_SHORTCUTS_CHANNEL, shortcuts),
+    setForwardedKeyChords: (shortcuts) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_SET_FORWARDED_KEY_CHORDS_CHANNEL, shortcuts),
+    onForwardedKeyChord: (listener) => {
+      const wrappedListener = (
+        _event: Electron.IpcRendererEvent,
+        input: Parameters<typeof listener>[0],
+      ) => {
+        listener(input);
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_FORWARDED_KEY_CHORD_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(
+          IpcChannels.PREVIEW_FORWARDED_KEY_CHORD_CHANNEL,
+          wrappedListener,
+        );
+    },
     createTab: (tabId, defaults) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_CREATE_TAB_CHANNEL, {
         tabId,
@@ -470,6 +496,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_CAPTURE_DRAWN_CHANNEL, { tabId, drawn }),
     openDevTools: (tabId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_OPEN_DEVTOOLS_CHANNEL, { tabId }),
+    closeDevTools: (tabId) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_CLOSE_DEVTOOLS_CHANNEL, { tabId }),
     listBrowserImportSources: () => ipcRenderer.invoke(IpcChannels.PREVIEW_IMPORT_SOURCES_CHANNEL),
     importBrowserCookies: (input) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_IMPORT_COOKIES_CHANNEL, input),
@@ -483,20 +511,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         profileId,
         tunnelLoopback,
       }),
-    setForwardedKeyChords: (shortcuts) =>
-      ipcRenderer.invoke(IpcChannels.PREVIEW_SET_FORWARDED_KEY_CHORDS_CHANNEL, { shortcuts }),
-    onForwardedKeyChord: (listener) => {
-      const wrappedListener = (_event: Electron.IpcRendererEvent, input: unknown) => {
-        if (typeof input !== "object" || input === null) return;
-        listener(input as Parameters<typeof listener>[0]);
-      };
-      ipcRenderer.on(IpcChannels.PREVIEW_FORWARDED_KEY_CHORD_CHANNEL, wrappedListener);
-      return () =>
-        ipcRenderer.removeListener(
-          IpcChannels.PREVIEW_FORWARDED_KEY_CHORD_CHANNEL,
-          wrappedListener,
-        );
-    },
     onTunnelAccessRequest: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
         if (typeof request !== "object" || request === null) return;

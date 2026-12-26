@@ -4,16 +4,15 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthTerminalOperateScope,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type AuthSessionState,
-  type ProviderAuthState,
-  type ProviderInstallState,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -58,9 +57,7 @@ vi.mock(import("../../cloud/publicConfig"), async (original) => ({
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironments: (() => ({
-    environments: [{ environmentId: "primary", label: "primary" }],
-  })) as never,
+  useEnvironmentIdentities: (() => [{ environmentId: "primary", label: "primary" }]) as never,
   usePrimaryEnvironmentId: (() => "primary") as never,
 }));
 vi.mock(import("../../localApi"), async (original) => ({
@@ -81,6 +78,7 @@ vi.mock(import("../../state/server"), async (original) => {
   type Target = { input: { instanceId: string } };
   return {
     ...actual,
+    environmentProvidersIgnoringCheckedAtAtom: (() => state.providers) as never,
     serverEnvironment: {
       ...actual.serverEnvironment,
       providersValueAtom: (() => state.providers) as never,
@@ -112,7 +110,8 @@ vi.mock(import("../../state/terminal"), async (original) => {
     } as never,
   };
 });
-vi.mock(import("../ThreadTerminalDrawer"), () => ({
+vi.mock(import("../ThreadTerminalDrawer"), async (original) => ({
+  ...(await original()),
   TerminalViewport: () => <div />,
 }));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
@@ -336,7 +335,7 @@ it("starts with three closed rows, then installs every agent at once and opens t
   await using _screen = await mountWelcome();
 
   expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
-  const names = [...document.querySelectorAll("span.text-label")].map((node) => node.textContent);
+  const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   // Projects wait for an agent.
   expect(pageText()).toContain("Projects · after your first agent is ready");
@@ -420,6 +419,7 @@ it("offers a copyable sign-in link when the browser blocks the pop-up", async ()
   using writeText = vi
     .spyOn(navigator.clipboard, "writeText")
     .mockRejectedValueOnce(new Error("Denied."));
+  using _execCommand = vi.spyOn(document, "execCommand").mockReturnValue(false);
   using copyFailed = vi.spyOn(console, "error").mockImplementation(() => {});
 
   await click("Set up Claude Code");

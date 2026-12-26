@@ -3,21 +3,21 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type {
-  DeviceServiceState,
-  EnvironmentId,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-  ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
-import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DeviceServiceState } from "@t3tools/contracts/device";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { getClientSettings } from "../../hooks/useSettings";
 import {
   browserMiniPlayerSource,
   type PreviewMiniPlayerSource,
   previewMiniPlayerSourceKey,
+  previewMiniPlayerSourceThreadRef,
   usePreviewMiniPlayerStore,
 } from "../../previewMiniPlayerStore";
 import {
@@ -28,6 +28,7 @@ import {
   type ThreadPreviewState,
 } from "../../previewStateStore";
 import {
+  rightPanelHostRef,
   type RightPanelSurface,
   selectActiveRightPanelSurface,
   useRightPanelStore,
@@ -50,9 +51,17 @@ export function revealServerTabs(
   options: { readonly autoShowFloatingPreview: boolean },
 ): void {
   if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
+  const hostRef = rightPanelHostRef(threadRef);
   for (const session of sessions) {
     const force = session.revealRequest?.force === true;
     if (!options.autoShowFloatingPreview && !force) continue;
+    if (hostRef !== threadRef) {
+      // The host's panel cannot hold another thread's browser, so the tab floats over its chat.
+      usePreviewMiniPlayerStore
+        .getState()
+        .open(hostRef, browserMiniPlayerSource(session.tabId, threadRef.threadId));
+      continue;
+    }
     const panel = useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)];
     const surface = panel?.surfaces.find(
       (surface) => surface.kind === "preview" && surface.resourceId === session.tabId,
@@ -67,8 +76,10 @@ export function revealServerTabs(
   }
 }
 
-const isHiddenFromPanel = (session: PreviewSessionSnapshot, closingTabIds: ReadonlySet<string>) =>
-  (session.runtime === "server" && session.reveal === false) || closingTabIds.has(session.tabId);
+export const isHiddenFromPanel = (
+  session: PreviewSessionSnapshot,
+  closingTabIds: ReadonlySet<string>,
+) => (session.runtime === "server" && session.reveal === false) || closingTabIds.has(session.tabId);
 
 /** The tab the browser shortcut opens: never one an agent keeps in the background or one closing. */
 export function panelBrowserTabId(
@@ -95,10 +106,7 @@ export function followPreviewSessions(
   state: ThreadPreviewState,
   previous?: ThreadPreviewState,
 ): void {
-  if (!state.listLoaded) {
-    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(threadRef.environmentId);
-    if (!config || config.environment.capabilities.serverBrowser) return;
-  }
+  if (readEnvironmentSupportsServerBrowser(threadRef.environmentId) && !state.listLoaded) return;
   const sessions = Object.values(state.sessions);
   // A closed popup returns to the tab that opened it, while that tab is still open.
   const openerTabIds = new Map<string, string>();
@@ -118,8 +126,8 @@ export function followPreviewSessions(
           .filter((session) => isHiddenFromPanel(session, state.closingTabIds))
           .map((session) => session.tabId),
       ),
-      state.serverEpoch,
       openerTabIds,
+      state.serverEpoch,
     );
   }
   if (panelTabId && !state.sessions[panelTabId]) {
@@ -131,12 +139,19 @@ export function followPreviewSessions(
     if (next?.kind === "preview" && next.resourceId)
       setActivePreviewTab(threadRef, next.resourceId);
   }
-  const miniPlayer = usePreviewMiniPlayerStore.getState();
-  const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
-  const moving = source?.kind === "browser" && !state.sessions[source.tabId];
-  const openerTabId = moving ? openerTabIds.get(source.tabId) : undefined;
-  if (openerTabId) miniPlayer.open(threadRef, browserMiniPlayerSource(openerTabId));
-  else if (moving) miniPlayer.close(threadRef);
+  const hostRef = rightPanelHostRef(threadRef);
+  for (const floatRef of hostRef === threadRef ? [threadRef] : [threadRef, hostRef]) {
+    const miniPlayer = usePreviewMiniPlayerStore.getState();
+    const source = miniPlayer.byThreadKey[scopedThreadKey(floatRef)]?.source;
+    if (source?.kind !== "browser") continue;
+    if (previewMiniPlayerSourceThreadRef(floatRef, source).threadId !== threadRef.threadId)
+      continue;
+    if (state.sessions[source.tabId]) continue;
+    const openerTabId = openerTabIds.get(source.tabId);
+    if (openerTabId)
+      miniPlayer.open(floatRef, browserMiniPlayerSource(openerTabId, source.threadId));
+    else miniPlayer.close(floatRef);
+  }
   dockFloatingPreviewInPanel(threadRef);
 }
 
@@ -511,12 +526,6 @@ export function startAgentOpenedPreviews(): () => void {
       }
     }
   });
-  const stopConfigs = appAtomRegistry.subscribe(environmentServerConfigsAtom, () => {
-    for (const [key, ref] of appAtomRegistry.get(previewThreadRefsAtom)) {
-      const state = appAtomRegistry.get(previewStateAtom(key));
-      if (!state.listLoaded) followPreviewSessions(ref, state);
-    }
-  });
   const stopIndex = appAtomRegistry.subscribe(previewThreadRefsAtom, followNewThreads, {
     immediate: true,
   });
@@ -529,7 +538,6 @@ export function startAgentOpenedPreviews(): () => void {
   return () => {
     stopIndex();
     stopReopening();
-    stopConfigs();
     stopDeviceWatches();
     for (const stop of followed.values()) stop();
   };

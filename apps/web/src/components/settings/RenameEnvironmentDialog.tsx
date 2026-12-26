@@ -1,9 +1,7 @@
-import {
-  AuthSettingsWriteScope,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@t3tools/contracts/environment";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 
@@ -105,11 +103,11 @@ function RenameEnvironmentForm({
             disabled={saving || blocked !== null}
             autoFocus
           />
-          {blocked !== null ? <p className="text-body text-muted-foreground">{blocked}</p> : null}
+          {blocked !== null ? <p className="text-sm text-muted-foreground">{blocked}</p> : null}
         </div>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="secondary" />}>
+        <DialogClose render={<Button type="button" variant="outline" />}>
           <T>Cancel</T>
         </DialogClose>
         <Button type="submit" disabled={!canSave}>

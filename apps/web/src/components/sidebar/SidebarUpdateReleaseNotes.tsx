@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
@@ -9,8 +9,8 @@ import {
   getDesktopUpdateReleaseUrl,
 } from "../desktopUpdate.logic";
 import type { MessageResolver } from "../../i18n/messages";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
-import { useNowMinute } from "../../hooks/useNowMinute";
+import { cn } from "../../lib/utils";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { openDesktopUpdateReleaseNotes } from "../desktopUpdate.toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
@@ -25,10 +25,10 @@ function keyReleaseNoteItems(items: ReadonlyArray<string>) {
 }
 
 /** Feed times read "3h ago"; build days from a prerelease version read "today" or "2d ago". */
-function formatReleaseAge(releasedAt: string, nowMs: number, resolve: MessageResolver): string {
+function formatReleaseAge(releasedAt: string, resolve: MessageResolver): string {
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(releasedAt);
-  if (!day) return formatRelativeTimeLabel(releasedAt, nowMs, resolve);
-  const now = new Date(nowMs);
+  if (!day) return formatRelativeTimeLabel(releasedAt, resolve);
+  const now = new Date();
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const days = Math.round(
     (today - Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))) / 86_400_000,
@@ -61,35 +61,44 @@ function ReleaseLink({
 }
 
 export function SidebarUpdateReleaseNotes({
+  embedded = false,
   shell,
   state,
 }: {
+  /** Inside a dialog that already scrolls and sets the width. */
+  readonly embedded?: boolean;
   readonly shell: DesktopUpdateShell | undefined;
   readonly state: DesktopUpdateState;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const nowMinute = useNowMinute();
-  const now = Date.parse(`${nowMinute}:00Z`);
   const version = getDesktopUpdateDownloadedVersion(state);
   const releasedAt = state.releaseNotes.find(
     (releaseNote) => releaseNote.version === version,
   )?.releasedAt;
 
   return (
-    <div className="flex max-h-[calc(var(--available-height)-0.5rem)] min-h-0 w-fit max-w-[min(24rem,calc(100vw-2rem))] flex-col text-left text-pretty">
-      <div className="shrink-0 px-1">
+    <div
+      className={cn(
+        "flex min-h-0 flex-col text-left text-pretty",
+        !embedded &&
+          "max-h-[calc(var(--available-height)-0.5rem)] w-fit max-w-[min(24rem,calc(100vw-2rem))]",
+      )}
+    >
+      <div className={cn("shrink-0", !embedded && "px-1")}>
         <div className="text-sm leading-5 font-medium">{getDesktopUpdateCardTitle(state, m)}</div>
         {version ? (
           <div className="mt-0.5 text-xs leading-4 text-muted-foreground">
-            <span className="flex flex-col items-start gap-0.5">
-              <span>{version}</span>
-              {releasedAt ? <span>{formatReleaseAge(releasedAt, now, m)}</span> : null}
-            </span>
+            {releasedAt ? `${version} · ${formatReleaseAge(releasedAt, m)}` : version}
           </div>
         ) : null}
       </div>
-      <div className="min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1">
+      <div
+        className={cn(
+          "pt-3 pb-1",
+          !embedded && "min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1",
+        )}
+      >
         {state.releaseNotes.map((releaseNote, index) => {
           const releaseUrl = getDesktopUpdateReleaseUrl(releaseNote.version);
           const omittedItemCount = Math.max(0, releaseNote.totalItems - releaseNote.items.length);
@@ -110,17 +119,14 @@ export function SidebarUpdateReleaseNotes({
             <section className={index > 0 ? "mt-4" : undefined} key={releaseNote.version}>
               {generated ? (
                 releaseNote.version !== version && (
-                  <h3 className="mb-1 text-meta text-muted-foreground">
-                    <span className="flex flex-col items-start gap-0.5">
-                      <span>{releaseNote.version}</span>
-                      {releaseNote.releasedAt ? (
-                        <span>{formatReleaseAge(releaseNote.releasedAt, now, m)}</span>
-                      ) : null}
-                    </span>
+                  <h3 className="mb-1 text-xs leading-4 font-medium text-muted-foreground">
+                    {releaseNote.releasedAt
+                      ? `${releaseNote.version} · ${formatReleaseAge(releaseNote.releasedAt, m)}`
+                      : releaseNote.version}
                   </h3>
                 )
               ) : (
-                <h3 className="mb-2 text-meta text-strong-foreground">
+                <h3 className="mb-2 text-foreground text-xs leading-4 font-semibold">
                   {index === 0 ? (
                     <T>What's changed</T>
                   ) : (
@@ -131,9 +137,11 @@ export function SidebarUpdateReleaseNotes({
                 </h3>
               )}
               {releaseNote.intro ? (
-                <p className="break-words text-meta text-popover-foreground">{releaseNote.intro}</p>
+                <p className="break-words text-xs leading-5 text-popover-foreground">
+                  {releaseNote.intro}
+                </p>
               ) : releaseNote.items.length > 0 ? (
-                <ul className="space-y-1.5 pl-4 text-meta text-foreground">
+                <ul className="space-y-1.5 pl-4 text-xs leading-5 text-popover-foreground/90">
                   {keyReleaseNoteItems(releaseNote.items).map(({ item, key }) => {
                     const highlight = /^\*\*([^*]+)\*\* (.+)$/.exec(item);
                     return (
@@ -151,9 +159,7 @@ export function SidebarUpdateReleaseNotes({
                 </ul>
               ) : null}
               {releaseNote.footer && (
-                <p className="mt-2 text-meta text-strong-foreground">
-                  <strong>{releaseNote.footer}</strong>
-                </p>
+                <p className="mt-2 text-xs leading-5 font-semibold">{releaseNote.footer}</p>
               )}
               {releaseUrl && (
                 <ReleaseLink releaseUrl={releaseUrl} shell={shell}>

@@ -235,7 +235,7 @@ function ExtendBars({ state }: { state: LayoutDragState }) {
       <div
         key={bar.edge}
         className={cn(
-          "absolute rounded-model-tag inset-ring",
+          "absolute rounded-sm inset-ring",
           bar.edge === active
             ? "bg-foreground/35 inset-ring-foreground/50"
             : "bg-foreground/12 inset-ring-foreground/20",

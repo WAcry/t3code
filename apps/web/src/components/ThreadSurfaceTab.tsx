@@ -9,46 +9,43 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { getMessages, mSource as m, msg, T, useGT } from "gt-react";
 import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  type EnvironmentId,
-  type IssueTrackerKind,
-  type PreviewAnnotationPayload,
-  type PreviewSessionSnapshot,
-  type ProjectId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
-import {
-  projectScriptCwd,
-  projectScriptRuntimeEnv,
-  resolveProjectScripts,
-} from "@t3tools/shared/projectScripts";
-import { nextTerminalId } from "@t3tools/shared/terminalLabels";
+import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import { FolderX, Unlink2Icon } from "lucide-react";
+import { Unlink2Icon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { isBrowserSettingsReadError } from "../browser/openFileInPreview";
-import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import { type ComposerImageAttachment, useComposerDraftStore } from "../composerDraftStore";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { isElectron } from "../env";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { getClientSettings, useEnvironmentSettings } from "../hooks/useSettings";
 import { useLayoutPane } from "../layout/layoutPaneContext";
-import { copyLayoutFilePath } from "../layout/PaneTabs";
+import {
+  LayoutPaneTabStrip,
+  LayoutPaneTab,
+  LayoutNewTabButton,
+  useLayoutPaneTabs,
+} from "../layout/PaneTabs";
+import { PaneNotch, PANE_BODY_UNDER_HEADER_CLASS } from "./PaneNotch";
 import type { LauncherSurfaceKind } from "./SurfaceLauncher";
 import { THREAD_TERMINAL_SURFACE_ID } from "../layout/layoutModel";
 import { terminalTabTitle } from "../layout/surfaceTabLabels";
-import { runInNewLayoutTab } from "../layout/layoutStore";
 import {
   useThreadChatBridge,
   useThreadChatBridgeStore,
@@ -58,7 +55,6 @@ import { showThreadChatBeside } from "../layout/openRules";
 import { openLayoutSurfaceAt } from "../layout/surfaceSync";
 import { shortcutLabelForCommand } from "../keybindings";
 import { readLocalApi } from "../localApi";
-import { randomUUID } from "../lib/utils";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -68,7 +64,6 @@ import {
   isPreviewSupportedInRuntime,
   readThreadPreviewState,
   setActivePreviewTab,
-  useThreadPreviewState,
 } from "../previewStateStore";
 import {
   selectActiveRightPanelSurface,
@@ -94,18 +89,12 @@ import {
 import { deviceEnvironment } from "../state/device";
 import { previewEnvironment } from "../state/preview";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
-import {
-  readEnvironmentScope,
-  useEnvironmentScope,
-  useEnvironmentSessionStatus,
-} from "../state/session";
-import { terminalEnvironment } from "../state/terminal";
-import { knownTerminalSessionsAtom, useKnownTerminalSessions } from "../state/terminalSessions";
+import { readEnvironmentScope, useEnvironmentScope, environmentSession } from "../state/session";
+import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
+import { knownTerminalSessionsAtom } from "../state/terminalSessions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../state/query";
 import { focusActivePanelTerminal, focusTerminal } from "../lib/terminalFocus";
-import { requestSideChatComposerFocus } from "../lib/workspaceFocus";
-import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -121,7 +110,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { MAX_TERMINALS_PER_GROUP } from "../types";
 import { agentControlledBrowserCloseConfirmation } from "./ChatView.logic";
-import { FileSurfaceState } from "./files/fileSurfaceChrome";
+import { FileSurfaceFailure } from "./files/fileSurfaceChrome";
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { floatPanelSurfaceOnClose } from "./preview/agentOpenedPreviews";
 import { closePreviewSession } from "./preview/closePreviewSession";
@@ -136,21 +125,19 @@ import {
 } from "./pullRequest/pullRequestDetail.logic";
 import { trackRequiredChunkLoad } from "../lib/chunkReloadGuard";
 import {
-  loadIssueDetailPanel,
+  IssueDetailPanel,
   loadPullRequestDetailPanel,
-  loadThreadPullRequestsPanel,
+  ThreadPullRequestsPanel,
 } from "./chat/rightPanelSurfacePreload";
 import { useThreadPopout, threadPopoutWindow } from "../threadPopoutStore";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
-import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import {
   PersistentThreadTerminalDrawer,
   PersistentThreadTerminalPanel,
-} from "./ThreadTerminalSurfaces";
+} from "./PersistentThreadTerminals";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
 import { stackedThreadToast, toastManager } from "./ui/toast";
-import { m } from "../i18n/messages";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 
 const SideThreadPane = lazy(() => import("./chat/SideThreadPane"));
@@ -166,8 +153,6 @@ const DevicePanel = lazy(() =>
 );
 const FilePreviewPanel = lazy(() => import("./files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
-const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
-const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
 const ThreadSubagentsPanel = lazy(() =>
   import("./chat/ThreadSubagentsPanel").then((module) => ({
     default: module.ThreadSubagentsPanel,
@@ -239,13 +224,21 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
   const ref = threadRef;
   const context = useThreadSurfaceContext(ref);
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
-  const sessionStatus = useEnvironmentSessionStatus(threadRef.environmentId);
+  const sessionStatus = useAtomValue(
+    environmentSession.sessionStateAtom(threadRef.environmentId),
+    (session) => session._tag,
+  );
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef.environmentId);
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
-  const allocateTerminalId = useTerminalIdAllocator(ref);
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
+  const terminalActions = useThreadTerminalActions(ref);
+  const launchTerminal = () => {
+    const launched = terminalActions.launchTerminal({
+      place: (id) => useRightPanelStore.getState().openTerminal(threadRef, id),
+    });
+    if (launched) focusTerminal(threadRef, launched.terminalId);
+    return launched;
+  };
   const canOperateThread = useEnvironmentScope(
     threadRef.environmentId,
     AuthOrchestrationOperateScope,
@@ -395,34 +388,18 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
           }
         });
         return;
-      case "terminal": {
-        if (!readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)) return;
-        const terminalId = allocateTerminalId();
-        const input = terminalOpenInput(threadRef, terminalId, context);
-        if (input === null) return;
-        store.openTerminal(threadRef, terminalId);
-        focusTerminal(threadRef, terminalId);
-        void openTerminal({ environmentId: threadRef.environmentId, input });
+      case "terminal":
+        void launchTerminal()?.result;
         return;
-      }
     }
   };
   const runShellCommand = (command: string) => {
-    if (!readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)) return;
-    const terminalId = allocateTerminalId();
-    const input = terminalOpenInput(threadRef, terminalId, context);
-    if (input === null) return;
-    useRightPanelStore.getState().openTerminal(threadRef, terminalId);
-    focusTerminal(threadRef, terminalId);
-    void openTerminal({ environmentId: threadRef.environmentId, input }).then((result) => {
+    const launched = launchTerminal();
+    if (!launched) return;
+    void launched.result.then((result) => {
       if (result._tag !== "Success") return;
-      return writeTerminal({
-        environmentId: threadRef.environmentId,
-        input: {
-          threadId: threadRef.threadId,
-          terminalId,
-          data: `${command}\n`,
-        },
+      return terminalActions.writeToTerminal(launched.terminalId, `${command}\n`, () => {
+        toastManager.add({ type: "error", title: gt`Could not write to terminal` });
       });
     });
   };
@@ -433,25 +410,6 @@ export function useThreadSurfaceOpeners(threadRef: ScopedThreadRef) {
     linkedPullRequestCount: linkedCount,
     open,
     runShellCommand,
-  };
-}
-
-/** A new shell in a surface's folder: its checkout, or the server's home. */
-function terminalOpenInput(
-  threadRef: ScopedThreadRef,
-  terminalId: string,
-  context: ReturnType<typeof useThreadSurfaceContext>,
-) {
-  const { gitCwd, project, worktreePath } = context;
-  if (gitCwd === null) return null;
-  return {
-    threadId: threadRef.threadId,
-    terminalId,
-    cwd: gitCwd,
-    ...(worktreePath != null ? { worktreePath } : {}),
-    ...(project
-      ? { env: projectScriptRuntimeEnv({ project: { cwd: project.workspaceRoot }, worktreePath }) }
-      : {}),
   };
 }
 
@@ -478,32 +436,6 @@ function projectPullRequestTarget(
   };
 }
 
-/** A terminal id the thread has not used, as ChatView picks them. */
-function useTerminalIdAllocator(threadRef: ScopedThreadRef): () => string {
-  const known = useKnownTerminalSessions({
-    environmentId: threadRef.environmentId,
-    threadId: threadRef.threadId,
-  });
-  const drawerIds = useTerminalUiStateStore(
-    (state) => selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef).terminalIds,
-  );
-  const panelSurfaces = useRightPanelStore(
-    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
-  );
-  return () => {
-    const ids = new Set<string>(drawerIds);
-    for (const session of known ?? []) {
-      if (session.target.threadId === threadRef.threadId) ids.add(session.target.terminalId);
-    }
-    for (const surface of panelSurfaces) {
-      if (surface.kind === "terminal") for (const id of surface.terminalIds) ids.add(id);
-    }
-    const canReuse =
-      known !== null && readEnvironmentScope(threadRef.environmentId, AuthTerminalReadScope);
-    return nextTerminalId([...ids], canReuse ? undefined : randomUUID());
-  };
-}
-
 /** The terminal keys' labels for its tooltips (new, close), as a focused terminal hears them. */
 function useTerminalShortcutLabels() {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -516,23 +448,6 @@ function useTerminalShortcutLabels() {
   };
 }
 
-function useTerminalLabels(threadRef: ScopedThreadRef): ReadonlyMap<string, string> {
-  const messages = useMessages();
-  const known = useKnownTerminalSessions({
-    environmentId: threadRef.environmentId,
-    threadId: threadRef.threadId,
-  });
-  const labels = new Map<string, string>();
-  for (const session of known ?? []) {
-    if (session.target.threadId !== threadRef.threadId) continue;
-    labels.set(
-      session.target.terminalId,
-      resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
-    );
-  }
-  return labels;
-}
-
 /** A surface tab: the thread's terminal, or one of its `rightPanelStore` surfaces. */
 export function ThreadSurfaceTab({
   threadRef,
@@ -541,6 +456,8 @@ export function ThreadSurfaceTab({
   threadRef: ScopedThreadRef;
   surfaceId: string;
 }) {
+  const { tabId } = useLayoutPane();
+  const tabs = useLayoutPaneTabs();
   const popout = useThreadPopout(threadRef);
   const conversation = useRightPanelStore((state) => {
     if (!popout) return false;
@@ -549,18 +466,37 @@ export function ThreadSurfaceTab({
     );
     return surface?.kind === "thread" || surface?.kind === "linked-thread";
   });
-  if (popout && !conversation) return <PoppedOutThreadState threadRef={threadRef} />;
-  if (surfaceId === THREAD_TERMINAL_SURFACE_ID) return <ThreadTerminalTab threadRef={threadRef} />;
-  return <ThreadSurfacePane threadRef={threadRef} surfaceId={surfaceId} />;
+  return (
+    <>
+      <div className="relative z-10 flex h-[var(--workspace-topbar-height)] shrink-0 items-center">
+        <PaneNotch>
+          <LayoutPaneTabStrip>
+            {/* The strip is shared across surfaces. Release the previous tab's keyboard focus
+                when that button becomes a sibling of the new active tab. */}
+            {tabs.map((tab) => (
+              <LayoutPaneTab key={tab.id === tabId ? `active:${tab.id}` : tab.id} tab={tab} />
+            ))}
+          </LayoutPaneTabStrip>
+          <LayoutNewTabButton tabId={tabId} />
+        </PaneNotch>
+      </div>
+      <div
+        data-preview-panel-mode="embedded"
+        className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-clip ${PANE_BODY_UNDER_HEADER_CLASS}`}
+      >
+        {popout && !conversation ? (
+          <PoppedOutThreadState threadRef={threadRef} />
+        ) : surfaceId === THREAD_TERMINAL_SURFACE_ID ? (
+          <ThreadTerminalTab threadRef={threadRef} />
+        ) : (
+          <ThreadSurfacePane threadRef={threadRef} surfaceId={surfaceId} />
+        )}
+      </div>
+    </>
+  );
 }
 
-export function ThreadTerminalTab({
-  threadRef,
-  paneMode = true,
-}: {
-  threadRef: ScopedThreadRef;
-  paneMode?: boolean;
-}) {
+function ThreadTerminalTab({ threadRef }: { threadRef: ScopedThreadRef }) {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const bridge = useThreadChatBridge(threadRef);
   const shortcutLabels = useTerminalShortcutLabels();
@@ -578,30 +514,24 @@ export function ThreadTerminalTab({
           ? undefined
           : (selection) => addTerminalContextFromChat(threadRef, paneId, selection)
       }
-      paneMode={paneMode}
+      paneMode
+      composerHeight={0}
+      onTerminalOpenChange={(open) =>
+        useTerminalUiStateStore.getState().setTerminalOpen(threadRef, open)
+      }
+      toggleShortcutLabel={undefined}
+      splitShortcutLabel={undefined}
+      splitVerticalShortcutLabel={undefined}
     />
   );
 }
 
-/** The linked thread stays discoverable in a surface tab's tooltip. */
-function useThreadTitle(threadRef: ScopedThreadRef): string | null {
-  const shell = useQuietThreadShell(threadRef);
-  const draft = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
-  const gt = useGT();
-  return shell?.title ?? (draft ? gt`New thread` : null);
-}
-
-export function ThreadSurfacePane({
+function ThreadSurfacePane({
   threadRef,
   surfaceId,
-  popout,
 }: {
   threadRef: ScopedThreadRef;
-  surfaceId: string | null;
-  popout?: Pick<
-    RightPanelTabsProps,
-    "surfaces" | "open" | "maximized" | "layoutControls" | "ref" | "onClose"
-  >;
+  surfaceId: string;
 }) {
   const surface = useRightPanelStore(
     (state) =>
@@ -609,22 +539,11 @@ export function ThreadSurfacePane({
         (candidate) => candidate.id === surfaceId,
       ) ?? null,
   );
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const context = useThreadSurfaceContext(threadRef);
   const openers = useThreadSurfaceOpeners(threadRef);
-  const previewState = useThreadPreviewState(threadRef);
-  const terminalLabels = useTerminalLabels(threadRef);
-  const threadTitle = useThreadTitle(threadRef);
   const { visible, paneId } = useLayoutPane();
-  const handleNewThread = useNewThreadHandler();
-  const openInMainView = useOpenSurfaceInMainView(threadRef);
-  const { projectRef } = context;
-  const add = (
-    kind: LauncherSurfaceKind,
-    browserProfileId?: string,
-    duplicateFrom?: PreviewSessionSnapshot,
-  ) => {
-    const open = () => openers.open(kind, browserProfileId, duplicateFrom);
+  const add = (kind: LauncherSurfaceKind) => {
+    const open = () => openers.open(kind);
     if (paneId === null) open();
     else openLayoutSurfaceAt(threadRef, { kind: "pane", paneId }, open);
   };
@@ -636,116 +555,30 @@ export function ThreadSurfacePane({
     isWeb: !isElectron,
     isDesktop: isElectron,
   });
-  const resolveRuntimeTabId = (tabId: string) =>
-    previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
   // A browser tab shown makes its preview the thread's active one.
   const previewResourceId = surface?.kind === "preview" ? surface.resourceId : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the external preview store active tab aligned with the visible layout surface.
   useEffect(() => {
     if (visible && previewResourceId) setActivePreviewTab(threadRef, previewResourceId);
   }, [previewResourceId, threadRef, visible]);
-  if (!surface && !popout) return null;
-  const surfaces = popout?.surfaces ?? (surface ? [surface] : []);
-  const close = (target: RightPanelSurface) => void closeThreadSurface(threadRef, target.id);
-  const closeMany = (targets: readonly RightPanelSurface[]) =>
-    void closeThreadSurfaces(
-      threadRef,
-      targets.map((target) => target.id),
+  if (!surface) return null;
+  if (context.gone)
+    return (
+      <ThreadGoneState
+        threadless={context.threadless}
+        onClose={() => void closeThreadSurface(threadRef, surface.id)}
+      />
     );
   return (
-    <RightPanelTabs
-      mode={popout ? "inline" : "embedded"}
-      open={popout?.open ?? true}
-      {...popout}
-      widthStorageKey={`t3code:preview-panel-width:${scopedThreadKey(threadRef)}`}
-      selectionScope={scopedThreadKey(threadRef)}
-      keybindings={keybindings}
-      surfaces={surfaces}
-      environmentId={threadRef.environmentId}
-      activeSurfaceId={surface?.id ?? null}
-      pendingSurfaceIds={EMPTY_PENDING}
-      previewSessions={previewState.sessions}
-      desktopByTabId={previewState.desktopByTabId}
-      previewRuntimeTabId={resolveRuntimeTabId}
-      terminalLabelsById={terminalLabels}
-      threadTitle={threadTitle}
-      onActivate={(active) => {
-        if (popout) {
-          useRightPanelStore.getState().activateSurface(threadRef, active.id);
-          if (active.kind === "terminal") focusTerminal(threadRef, active.activeTerminalId);
-          return;
-        }
-        // Choosing a side chat's tab puts the keyboard in its message box, even when it shows.
-        // A thread with no composer, or one not known yet, takes focus as any other tab does.
-        const kind =
-          active.kind === "thread"
-            ? sideThreadKindOf(
-                readThreadShell(scopeThreadRef(threadRef.environmentId, active.threadId)),
-              )
-            : null;
-        if (kind !== null && sideThreadComposer(kind) === "composer") {
-          requestSideChatComposerFocus(threadRef, active.id);
-        }
-      }}
-      onCloseSurface={close}
-      onKeepFile={(relativePath) => useRightPanelStore.getState().keepFile(threadRef, relativePath)}
-      onCloseSelectedSurfaces={closeMany}
-      onMoveSurfaces={(ids, target) =>
-        useRightPanelStore.getState().moveSurfaces(threadRef, ids, target)
-      }
-      onOpenInMainView={openInMainView}
-      onRenameDevice={(id, title) =>
-        useRightPanelStore.getState().renameDevice(threadRef, id, title)
-      }
-      onCloseOtherSurfaces={(target) => closeMany(surfaces.filter((tab) => tab.id !== target.id))}
-      onCloseSurfacesToRight={(target) => closeMany(surfaces.slice(surfaces.indexOf(target) + 1))}
-      onCloseAllSurfaces={() => closeMany(surfaces)}
-      onCopyFilePath={(path) => copyLayoutFilePath(threadRef, path)}
-      onAddBrowser={() => add("browser")}
-      onAddBrowserInProfile={(profileId) => add("browser", profileId)}
-      onDuplicateBrowser={(tab) => {
-        const snapshot =
-          tab.kind === "preview" && tab.resourceId ? previewState.sessions[tab.resourceId] : null;
-        if (snapshot) add("browser", undefined, snapshot);
-      }}
-      onNewThread={
-        popout || projectRef === null
-          ? undefined
-          : () => void runInNewLayoutTab(() => handleNewThread(projectRef))
-      }
-      onAddTerminal={() => add("terminal")}
-      onAddDiff={() => add("diff")}
-      onAddFiles={() => add("files")}
-      onAddPullRequest={() => add("pull-request")}
-      onAddPullRequests={() => add("pull-requests")}
-      onAddDevice={() => add("device")}
-      onAddSubagents={context.isServerThread ? () => add("subagents") : undefined}
-      onAddSideChat={popout ? undefined : () => add("side-chat")}
-      subagentsAvailable={openers.available.subagents}
-      sideChatAvailable={!popout && openers.available["side-chat"]}
-      browserAvailable={openers.available.browser}
-      browserUnavailableReason={openers.browserUnavailableReason}
-      terminalAvailable={openers.available.terminal}
-      diffAvailable={openers.available.diff}
-      filesAvailable={openers.available.files}
-      pullRequestAvailable={openers.available["pull-request"]}
-      pullRequestsAvailable={openers.available["pull-requests"]}
-      deviceAvailable={openers.available.device}
-    >
-      {!surface ? null : context.gone ? (
-        <ThreadGoneState threadless={context.threadless} onClose={() => close(surface)} />
-      ) : (
-        <ThreadSurfaceContent
-          threadRef={threadRef}
-          surface={surface}
-          context={context}
-          visible={visible}
-          openers={openers}
-          openInPane={add}
-          getShortcutContext={getShortcutContext}
-        />
-      )}
-    </RightPanelTabs>
+    <ThreadSurfaceContent
+      threadRef={threadRef}
+      surface={surface}
+      context={context}
+      visible={visible}
+      openers={openers}
+      openInPane={add}
+      getShortcutContext={getShortcutContext}
+    />
   );
 }
 
@@ -818,7 +651,7 @@ function ThreadSurfaceContent({
     });
   };
   const configuredUrls = getConfiguredPreviewUrls(context.projectScripts);
-  const terminal = useTerminalSurfaceActions(threadRef, surface, context);
+  const terminal = useTerminalSurfaceActions(threadRef, surface);
   const shortcutLabels = useTerminalShortcutLabels();
   const shell = context.serverThread;
   const sideChatParentPanel: SideChatParentPanel = {
@@ -985,7 +818,7 @@ function ThreadSurfaceContent({
       if (context.serverConfig.environment.capabilities.issues !== true) {
         return (
           <PullRequestsUnavailableState
-            icon={IssueGlyph.issue}
+            icon={<IssueGlyph.issue />}
             title={gt`Issues unavailable`}
             error={gt`Update this environment's T3 Code server to browse issues.`}
           />
@@ -1061,6 +894,7 @@ function ThreadSurfaceContent({
             key={surface.id}
             surface={surface}
             visible={visible}
+            onDismissSetup={() => void closeThreadSurface(threadRef, surface.id)}
           />
         </Suspense>
       );
@@ -1069,10 +903,8 @@ function ThreadSurfaceContent({
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
       if (!context.workspaceRoot && !attachment) {
         return (
-          <FileSurfaceState
-            icon={<FolderX />}
-            title={gt`No project folder`}
-            description={gt`This thread has no workspace folder, so there are no files to show.`}
+          <FileSurfaceFailure
+            message={gt`This thread has no workspace folder, so there are no files to show.`}
           />
         );
       }
@@ -1084,10 +916,6 @@ function ThreadSurfaceContent({
             }`}
             environmentId={threadRef.environmentId}
             cwd={context.workspaceRoot ?? ""}
-            // A worktree's root is its cwd; a project folder sits inside its repository.
-            repositoryRoot={
-              context.worktreePath ? undefined : context.project?.repositoryIdentity?.rootPath
-            }
             projectName={context.project?.title ?? "~"}
             projectId={context.project?.id}
             threadRef={threadRef}
@@ -1133,6 +961,7 @@ async function addTerminalContextFromChat(
     bridge.addTerminalContext(selection);
     return true;
   }
+  const m = await getMessages();
   toastManager.add({
     type: "error",
     title: m(msg("Could not add terminal output to chat")),
@@ -1165,6 +994,7 @@ async function sendAnnotationFromChat(
     bridge.sendAnnotation(annotation, image);
     return;
   }
+  const m = await getMessages();
   toastManager.add(
     stackedThreadToast({
       type: "info",
@@ -1175,31 +1005,19 @@ async function sendAnnotationFromChat(
 }
 
 /** A terminal surface's own split, switch and close, as ChatView's panel had them. */
-function useTerminalSurfaceActions(
-  threadRef: ScopedThreadRef,
-  surface: RightPanelSurface,
-  context: ReturnType<typeof useThreadSurfaceContext>,
-) {
-  const openTerminal = useAtomCommand(terminalEnvironment.open, "terminal open");
-  const closeTerminalMutation = useAtomCommand(terminalEnvironment.close, "terminal close");
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
+function useTerminalSurfaceActions(threadRef: ScopedThreadRef, surface: RightPanelSurface) {
+  const terminalActions = useThreadTerminalActions(threadRef);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
-  const allocateTerminalId = useTerminalIdAllocator(threadRef);
-  const canWrite = () => readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
   const split = (direction: "horizontal" | "vertical" = "horizontal") => {
-    if (
-      !canWrite() ||
-      surface.kind !== "terminal" ||
-      surface.terminalIds.length >= MAX_TERMINALS_PER_GROUP
-    ) {
+    if (surface.kind !== "terminal" || surface.terminalIds.length >= MAX_TERMINALS_PER_GROUP)
       return;
-    }
-    const terminalId = allocateTerminalId();
-    const input = terminalOpenInput(threadRef, terminalId, context);
-    if (input === null) return;
-    useRightPanelStore.getState().splitTerminal(threadRef, surface.id, terminalId, direction);
-    focusTerminal(threadRef, terminalId);
-    void openTerminal({ environmentId: threadRef.environmentId, input });
+    const launched = terminalActions.launchTerminal({
+      place: (id) =>
+        useRightPanelStore.getState().splitTerminal(threadRef, surface.id, id, direction),
+    });
+    if (!launched) return;
+    focusTerminal(threadRef, launched.terminalId);
+    void launched.result;
   };
   return {
     split: () => split("horizontal"),
@@ -1210,22 +1028,8 @@ function useTerminalSurfaceActions(
       focusTerminal(threadRef, terminalId);
     },
     close: (terminalId: string) => {
-      if (!canWrite() || surface.kind !== "terminal") return;
-      void closeTerminalMutation({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, terminalId, deleteHistory: true },
-      }).then((result) => {
-        if (
-          result._tag === "Failure" &&
-          !isAtomCommandInterrupted(result) &&
-          readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
-        ) {
-          return writeTerminal({
-            environmentId: threadRef.environmentId,
-            input: { threadId: threadRef.threadId, terminalId, data: "exit\n" },
-          });
-        }
-      });
+      if (!terminalActions.canWrite() || surface.kind !== "terminal") return;
+      terminalActions.closeTerminalSession(terminalId);
       storeCloseTerminal(threadRef, terminalId);
       useRightPanelStore.getState().closeTerminal(threadRef, surface.id, terminalId);
       focusActivePanelTerminal(threadRef);
@@ -1361,7 +1165,7 @@ export async function closeThreadSurfaces(
     const [first, ...rest] = readThreadSurfaceTerminalTitles(threadRef, surfaceIds);
     if (
       first !== undefined &&
-      !(await confirmTerminalClose([first, ...rest], threadPopoutWindow(threadRef)))
+      !(await confirmTerminalClose([first, ...rest], threadPopoutWindow(threadRef) ?? window))
     )
       return;
   }
@@ -1403,7 +1207,7 @@ export async function closeThreadSurface(
         if (
           !options.bulk &&
           !options.skipConfirm &&
-          !(await confirmTerminalClose([first, ...rest], threadPopoutWindow(threadRef)))
+          !(await confirmTerminalClose([first, ...rest], threadPopoutWindow(threadRef) ?? window))
         ) {
           return;
         }
@@ -1446,7 +1250,8 @@ export async function closeThreadSurface(
       threadRef,
       surface.terminalIds,
     );
-    if (!(await confirmTerminalClose([first, ...rest], threadPopoutWindow(threadRef)))) return;
+    if (!(await confirmTerminalClose([first, ...rest], threadPopoutWindow(threadRef) ?? window)))
+      return;
   }
   finish();
 }
@@ -1514,8 +1319,7 @@ export function hideThreadSurfaces(threadRef: ScopedThreadRef): void {
 export function ThreadSurfaceServices() {
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
-  const closeTerminalMutation = useAtomCommand(terminalEnvironment.close, "terminal close");
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, "terminal write");
+  const { closeTerminalSession } = useThreadTerminalActions(null);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Register mounted surface resource closers with the external lifecycle registry.
   useEffect(() => {
@@ -1523,21 +1327,7 @@ export function ThreadSurfaceServices() {
       if (!readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)) return;
       for (const terminalId of terminalIds) {
         storeCloseTerminal(threadRef, terminalId);
-        void closeTerminalMutation({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId, terminalId, deleteHistory: true },
-        }).then((result) => {
-          if (
-            result._tag === "Failure" &&
-            !isAtomCommandInterrupted(result) &&
-            readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
-          ) {
-            return writeTerminal({
-              environmentId: threadRef.environmentId,
-              input: { threadId: threadRef.threadId, terminalId, data: "exit\n" },
-            });
-          }
-        });
+        closeTerminalSession(terminalId, threadRef);
       }
     };
     const closer: SurfaceCloser = (threadRef, surfaces) => {
@@ -1580,6 +1370,6 @@ export function ThreadSurfaceServices() {
     return () => {
       if (surfaceServices === services) surfaceServices = null;
     };
-  }, [closePreview, closeTerminalMutation, storeCloseTerminal, writeTerminal, deleteThread]);
+  }, [closePreview, closeTerminalSession, storeCloseTerminal, deleteThread]);
   return null;
 }

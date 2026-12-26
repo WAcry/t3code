@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type PullRequestSummary } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestSummary } from "@t3tools/contracts/pullRequest";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -87,6 +88,6 @@ it("keeps a refreshing preview's state and title over an older known summary", a
   await userEvent.hover(screen.getByRole("link"));
 
   await expect.element(page.getByText("Renamed title")).toBeVisible();
-  await expect.element(page.getByLabelText("Closed", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
   expect(page.getByText("Known title").query()).toBeNull();
 });

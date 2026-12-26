@@ -52,6 +52,14 @@ export function ChatPaneStandIn({ target }: { target: ThreadRouteTarget }) {
               threadPanelPresentation="inline"
               threadPanelShortcutLabel={null}
               onToggleThreadPanel={ignore}
+              terminalAvailable={false}
+              terminalOpen={false}
+              terminalShortcutLabel={null}
+              rightPanelAvailable={false}
+              rightPanelOpen={false}
+              rightPanelShortcutLabel={null}
+              onToggleTerminal={ignore}
+              onToggleRightPanel={ignore}
             />
           </ChatPaneHeaderControls>
           {threadRef ? (
@@ -61,8 +69,9 @@ export function ChatPaneStandIn({ target }: { target: ThreadRouteTarget }) {
               activeThreadTitle={thread?.title ?? gt`New thread`}
               isServerThread={target.kind === "server"}
               activeProject={project ?? null}
-              parentThreadLink={null}
-              onOpenThread={ignore}
+              originTitle={null}
+              originDescription={null}
+              onOpenOrigin={ignore}
               rightPanelOpen={false}
               trailingInset={controlsInset}
             />

@@ -3,7 +3,7 @@ import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
   DesktopSshEnvironmentEnsureOptions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   FORK_CLI_RELEASE_BASE_URL,

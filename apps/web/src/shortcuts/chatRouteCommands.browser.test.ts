@@ -5,7 +5,7 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -21,6 +21,7 @@ import {
   findLayoutChatForThread,
   findLayoutSurfaceTabs,
   selectFocusedTab,
+  selectFocusedWorkspace,
   THREAD_TERMINAL_SURFACE_ID,
   type LayoutTabContent,
 } from "../layout/layoutModel";
@@ -50,7 +51,12 @@ type Match = {
 };
 
 function routerAt(matches: Match[]) {
-  const state = { matches };
+  const state = {
+    matches,
+    get location() {
+      return { pathname: this.matches.at(-1)?.pathname ?? "/", search: {} };
+    },
+  };
   return {
     router: { state } as unknown as AnyRouter,
     navigate: (next: Match[]) => {
@@ -103,6 +109,35 @@ function selectThread(threadKey: string) {
 }
 
 describe("chat route commands", () => {
+  it("splits the pane and cycles only its tabs on Ctrl+Tab", () => {
+    const { router } = routerAt([
+      ...CHAT,
+      { routeId: "/_chat/draft/$draftId", pathname: "/draft/d1", params: { draftId: "d1" } },
+    ]);
+    using stack = new DisposableStack();
+    const layout = useLayoutStore.getState().layout;
+    stack.defer(() => useLayoutStore.setState({ layout }));
+    useLayoutStore.setState({ layout: createLayoutState() });
+    stack.defer(installChatRouteCommands(router));
+
+    const current = () => useLayoutStore.getState().layout;
+    expect(pressMod("\\").defaultPrevented).toBe(true);
+    expect(selectFocusedWorkspace(current()).columns).toHaveLength(2);
+    const first = selectFocusedTab(current())!.id;
+    expect(pressMod("t").defaultPrevented).toBe(true);
+    expect(selectFocusedTab(current())!.id).not.toBe(first);
+
+    const cycle = new KeyboardEvent("keydown", {
+      key: "Tab",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(cycle);
+    expect(cycle.defaultPrevented).toBe(true);
+    expect(selectFocusedTab(current())!.id).toBe(first);
+  });
+
   it("adopts open surfaces as their chats restore, retaining focus and later user closes", async () => {
     using stack = new DisposableStack();
     const layout = useLayoutStore.getState().layout;

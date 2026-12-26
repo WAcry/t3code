@@ -1,3 +1,4 @@
+import { foldSearchText } from "@t3tools/shared/path";
 import type { ReactNode } from "react";
 import {
   Combobox,
@@ -42,9 +43,14 @@ export function CatalogCombobox<Entry extends CatalogEntry>({
     <Combobox
       items={[...names.keys()]}
       itemToStringLabel={nameOf}
-      filter={(entryId: string, query) =>
-        contains(nameOf(entryId), query) || contains(entryId, query)
-      }
+      filter={(entryId: string, query) => {
+        // The matcher compares in the system language, where Turkish keeps I and i apart.
+        const needle = foldSearchText(query);
+        return (
+          contains(foldSearchText(nameOf(entryId)), needle) ||
+          contains(foldSearchText(entryId), needle)
+        );
+      }}
       value={names.has(value) ? value : null}
       onValueChange={(entryId) => onChange(entryId ?? "")}
       autoHighlight
@@ -59,7 +65,7 @@ export function CatalogCombobox<Entry extends CatalogEntry>({
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{nameOf(entryId)}</span>
                 {showIds && entryId && entryId !== nameOf(entryId) && (
-                  <span className="truncate text-meta text-muted-foreground">{entryId}</span>
+                  <span className="truncate text-xs text-muted-foreground">{entryId}</span>
                 )}
               </span>
             </ComboboxItem>

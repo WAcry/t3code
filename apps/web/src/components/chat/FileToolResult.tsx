@@ -1,6 +1,6 @@
 import { cn } from "../../lib/utils";
 
-export const fileToolResultFrameClassName = "rounded-control surface-timeline-inspector";
+export const fileToolResultFrameClassName = "rounded-md border border-border/70 bg-muted/45";
 
 export const fileToolResultTextClassName =
   "font-mono text-(length:--font-size-code,var(--text-2xs)) leading-relaxed select-text";
@@ -17,6 +17,7 @@ export function FileToolResultPath(props: {
   const slash = props.path.lastIndexOf("/");
   return (
     <span
+      dir="ltr"
       className={cn(
         props.keepFileName && "flex min-w-0 items-baseline overflow-hidden",
         props.className,
@@ -24,10 +25,8 @@ export function FileToolResultPath(props: {
     >
       {slash >= 0 ? (
         <span
-          className={cn(
-            "text-muted-foreground/70",
-            props.keepFileName && "min-w-0 truncate [direction:rtl]",
-          )}
+          className={cn("text-muted-foreground/70", props.keepFileName && "min-w-0 truncate")}
+          dir={props.keepFileName ? "rtl" : undefined}
         >
           <bdi dir="ltr">{props.path.slice(0, slash + 1)}</bdi>
         </span>

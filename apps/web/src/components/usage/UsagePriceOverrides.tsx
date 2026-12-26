@@ -1,15 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthSettingsWriteScope, type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
-import {
-  ChevronDownIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  ServerIcon,
-  Undo2Icon,
-  XIcon,
-} from "lucide-react";
-import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { AuthSettingsWriteScope, sessionGrantsScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ChevronDownIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -17,7 +12,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import type { EnvironmentUsageStatus } from "../../state/usage";
+import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -38,6 +33,7 @@ import {
   isEmptyUsagePriceDraft,
   usageAliasCell,
   usagePriceCell,
+  usagePriceIssueMessage,
   usagePriceTableChanges,
   usagePriceTableErrors,
   type UsagePriceDraft,
@@ -123,6 +119,7 @@ export function UsagePriceOverrides({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useLocale();
   const environments = useAtomValue(priceTargetsAtom).map((target) =>
     target.unavailable === null ? target : { ...target, unavailable: messages(target.unavailable) },
   );
@@ -137,6 +134,7 @@ export function UsagePriceOverrides({
   );
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState<SaveAttempt | null>(null);
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const focusRowRef = useRef<string | null>(null);
   const nextRowId = useRef(0);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
@@ -176,18 +174,22 @@ export function UsagePriceOverrides({
     ...drafts.filter((draft) => draft.isNew),
   ];
   const stagedDrafts = drafts.filter((draft) => !isEmptyUsagePriceDraft(draft));
-  const errors = usagePriceTableErrors(selected, stagedDrafts, messages);
+  const errors = usagePriceTableErrors(selected, stagedDrafts, locale, messages);
   // New rows still block Save, but show a price error only once a price or mapping is typed.
   const awaitingPrice = new Set<string>();
   for (const draft of stagedDrafts) {
     if (!draft.isNew) continue;
-    if (draft.model.trim() === "") errors.set(draft.id, gt`Enter a model ID.`);
+    if (draft.model.trim() === "")
+      errors.set(draft.id, { message: gt`Enter a model ID.`, incomplete: false });
     else if (
       attempt === null &&
       (customModels.includes(draft.model.trim()) ||
         drafts.some((other) => other.id !== draft.id && other.model.trim() === draft.model.trim()))
     )
-      errors.set(draft.id, gt`This model already has a row. Edit its prices there.`);
+      errors.set(draft.id, {
+        message: gt`This model already has a row. Edit its prices there.`,
+        incomplete: false,
+      });
     else if (isModelOnlyDraft(draft)) awaitingPrice.add(draft.id);
   }
   const failedDestinations =
@@ -277,10 +279,7 @@ export function UsagePriceOverrides({
         },
     );
     const changes = new Map(
-      targets.map((target) => [
-        target.environmentId,
-        usagePriceTableChanges(target, edits, messages),
-      ]),
+      targets.map((target) => [target.environmentId, usagePriceTableChanges(target, edits)]),
     );
     setPending(true);
     setAttempt((previous) => ({
@@ -293,11 +292,15 @@ export function UsagePriceOverrides({
     }));
     let failed = false;
     await writeUsagePrices({
-      targets: targets.map((target) => ({
-        ...target,
-        unavailable:
-          target.unavailable ?? [...changes.get(target.environmentId)!.errors.values()][0] ?? null,
-      })),
+      targets: targets.map((target) => {
+        const [issue] = changes.get(target.environmentId)!.errors.values();
+        return {
+          ...target,
+          unavailable:
+            target.unavailable ??
+            (issue ? usagePriceIssueMessage(issue, [target.label], locale, messages) : null),
+        };
+      }),
       changes: new Map([...changes].map(([id, plan]) => [id, plan.changes])),
       write: async (input) =>
         readEnvironmentScope(input.environmentId, AuthSettingsWriteScope)
@@ -342,20 +345,14 @@ export function UsagePriceOverrides({
               </Label>
               <Menu>
                 <MenuTrigger
-                  render={
-                    <Button variant="secondary" size="sm" className="w-50 max-w-full min-w-0" />
-                  }
+                  render={<Button variant="outline" size="sm" className="min-w-0" />}
                   aria-labelledby="usage-prices-apply-label usage-prices-selection"
                   disabled={pending || destinationLocked}
                 >
-                  <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span id="usage-prices-selection" className="min-w-0 flex-1 truncate text-start">
+                  <span id="usage-prices-selection" className="truncate">
                     {selectionLabel}
                   </span>
-                  <ChevronDownIcon
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                    aria-hidden
-                  />
+                  <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden />
                 </MenuTrigger>
                 <MenuPopup align="start">
                   <MenuCheckboxItem
@@ -379,7 +376,9 @@ export function UsagePriceOverrides({
                       }}
                     >
                       <span className="flex min-w-0 items-center gap-3">
-                        <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                        <span dir="auto" className="min-w-0 flex-1 truncate">
+                          {environment.label}
+                        </span>
                         {environment.unavailable ? (
                           <span className="text-xs text-muted-foreground">
                             {environment.unavailable}
@@ -403,8 +402,8 @@ export function UsagePriceOverrides({
             </p>
           ) : (
             <>
-              <div className="min-w-0 overflow-hidden rounded-lg border border-border">
-                <Table className="min-w-180 table-fixed" aria-label={gt`Custom model prices`}>
+              <div className="min-w-0 overflow-hidden rounded-lg border border-border [--table-min-width:45rem]">
+                <Table layout="fixed" aria-label={gt`Custom model prices`}>
                   <colgroup>
                     <col className="w-[22%]" />
                     <col className="w-[18%]" />
@@ -456,9 +455,23 @@ export function UsagePriceOverrides({
                       rows.map((row) => {
                         const aliasCell = usageAliasCell(selected, row.model, messages);
                         const alias = (row.alias ?? aliasCell.value).trim();
-                        const error = awaitingPrice.has(row.id) ? undefined : errors.get(row.id);
+                        const rowError = errors.get(row.id);
+                        // A missing price waits until focus leaves the row, so Input → Output is not flagged.
+                        const error =
+                          awaitingPrice.has(row.id) ||
+                          (rowError?.incomplete && editingRowId === row.id)
+                            ? undefined
+                            : rowError?.message;
                         return (
-                          <TableRow key={row.id} data-row-id={row.id}>
+                          <TableRow
+                            key={row.id}
+                            data-row-id={row.id}
+                            onFocus={() => setEditingRowId(row.id)}
+                            onBlur={(event) => {
+                              if (!event.currentTarget.contains(event.relatedTarget))
+                                setEditingRowId(null);
+                            }}
+                          >
                             <TableCell className="whitespace-normal">
                               {row.isNew ? (
                                 <Input
@@ -484,8 +497,8 @@ export function UsagePriceOverrides({
                               ) : (
                                 <span
                                   className={cn(
-                                    "block font-mono break-all",
-                                    row.removed && "text-dim-foreground",
+                                    "block break-all",
+                                    row.removed && "text-muted-foreground line-through",
                                   )}
                                 >
                                   {row.model}
@@ -586,8 +599,6 @@ export function UsagePriceOverrides({
                                 >
                                   {row.isNew ? (
                                     <XIcon aria-hidden />
-                                  ) : row.removed ? (
-                                    <Undo2Icon aria-hidden />
                                   ) : (
                                     <RotateCcwIcon aria-hidden />
                                   )}
@@ -640,7 +651,9 @@ export function UsagePriceOverrides({
                 const result = attempt.results.get(destination.environmentId);
                 return (
                   <div key={destination.environmentId} className="flex justify-between gap-3">
-                    <span className="truncate text-muted-foreground">{destination.label}</span>
+                    <span dir="auto" className="truncate text-muted-foreground">
+                      {destination.label}
+                    </span>
                     <span
                       className={
                         result?.status === "failed"
@@ -648,16 +661,11 @@ export function UsagePriceOverrides({
                           : "text-muted-foreground"
                       }
                     >
-                      {result?.status === "failed" ? (
-                        <>
-                          <span className="block">{gt`Not saved`}</span>
-                          <span className="block">{result.error}</span>
-                        </>
-                      ) : result?.status === "saved" ? (
-                        gt`Saved`
-                      ) : (
-                        gt`Saving…`
-                      )}
+                      {result?.status === "failed"
+                        ? gt`Not saved · ${{ error: result.error }}`
+                        : result?.status === "saved"
+                          ? gt`Saved`
+                          : gt`Saving…`}
                     </span>
                   </div>
                 );
@@ -671,7 +679,7 @@ export function UsagePriceOverrides({
           </span>
           <div className="flex w-full flex-wrap justify-end gap-2 sm:w-auto">
             {hasChanges ? (
-              <Button variant="secondary" disabled={pending} onClick={discard}>
+              <Button variant="ghost" disabled={pending} onClick={discard}>
                 {failedDestinations.length > 0 ? gt`Discard pending changes` : gt`Discard changes`}
               </Button>
             ) : null}

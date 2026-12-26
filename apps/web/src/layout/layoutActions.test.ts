@@ -1,10 +1,12 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { useClosedViewStore } from "../closedViewStore";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import * as confirmDialog from "../confirmDialog";
 import * as terminalCloseConfirm from "../lib/terminalCloseConfirm";
 import * as localApi from "../localApi";
 import {
@@ -215,7 +217,8 @@ describe("closeLayoutTabByUser", () => {
     using _scope = vi.spyOn(sessionState, "readEnvironmentScope").mockReturnValue(true);
     const api = localApi.createLocalApi();
     using _api = vi.spyOn(localApi, "readLocalApi").mockReturnValue(api);
-    using dialogsConfirmMock = vi.spyOn(api.dialogs, "confirm");
+    using dialogsConfirmMock = vi.spyOn(confirmDialog, "requestConfirmDialog");
+    vi.stubGlobal("window", { closed: false });
 
     const parentKey = scopedThreadKey(parentRef);
     useRightPanelStore.getState().openTerminal(parentRef, "panel-term-1");
@@ -302,6 +305,7 @@ describe("closeLayoutTabByUser", () => {
       });
       expect(dialogsConfirmMock).toHaveBeenCalledTimes(2);
     } finally {
+      vi.unstubAllGlobals();
       __setClientSettingsForTests(previousSettings);
       useRightPanelStore.setState({ byThreadKey: previousPanels });
       useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: previousTerminals });
