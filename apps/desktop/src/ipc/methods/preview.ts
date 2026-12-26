@@ -1,7 +1,15 @@
 import {
+  BrowserImportResult,
+  BrowserImportSource,
+  DesktopPreviewImportCookiesInputSchema,
+} from "@t3tools/contracts/browserImport";
+import {
+  DEFAULT_BROWSER_PROFILE_ID,
+  INCOGNITO_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts/browserProfile";
+import {
   DesktopPreviewAnnotationSendEnabledInputSchema,
   DesktopPreviewAnnotationThemeInputSchema,
-  DesktopPreviewForwardedShortcutsInputSchema,
   DesktopPreviewAnnotationVoiceStateSchema,
   DesktopPreviewPickElementInputSchema,
   DesktopPreviewArtifactInputSchema,
@@ -18,10 +26,7 @@ import {
   DesktopPreviewSetCaptureDrawnInputSchema,
   DesktopPreviewSetColorSchemeInputSchema,
   DesktopPreviewSetZoomFactorInputSchema,
-  BrowserImportResult,
-  BrowserImportSource,
   DesktopPreviewClearDataInputSchema,
-  DesktopPreviewImportCookiesInputSchema,
   DesktopPreviewCreateTabInputSchema,
   DesktopPreviewTabInputSchema,
   DesktopPreviewTunnelAccessResolutionInputSchema,
@@ -30,12 +35,13 @@ import {
   DesktopSharesLoopbackInputSchema,
   DesktopPreviewWebviewConfigSchema,
   PreviewAnnotationSubmissionResultSchema,
-  PreviewCaptureFailure,
-  DEFAULT_BROWSER_PROFILE_ID,
-  INCOGNITO_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts/ipc";
+import {
+  KeybindingShortcut,
   PreviewForwardedShortcut,
   MAX_KEYBINDINGS_COUNT,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
+import { PreviewCaptureFailure } from "@t3tools/contracts/previewCapture";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -85,6 +91,16 @@ const setForwardedShortcuts = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.preview.setForwardedShortcuts")(function* (shortcuts) {
     const manager = yield* PreviewManager.PreviewManager;
     yield* manager.setForwardedShortcuts(shortcuts);
+  }),
+});
+
+const setForwardedKeyChords = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_SET_FORWARDED_KEY_CHORDS_CHANNEL,
+  payload: Schema.Array(KeybindingShortcut).check(Schema.isMaxLength(MAX_KEYBINDINGS_COUNT)),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.setForwardedKeyChords")(function* (shortcuts) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.setForwardedKeyChords(shortcuts);
   }),
 });
 
@@ -260,6 +276,11 @@ const openDevTools = tabMethod(
   IpcChannels.PREVIEW_OPEN_DEVTOOLS_CHANNEL,
   "desktop.ipc.preview.openDevTools",
   (manager, tabId) => manager.openDevTools(tabId),
+);
+const closeDevTools = tabMethod(
+  IpcChannels.PREVIEW_CLOSE_DEVTOOLS_CHANNEL,
+  "desktop.ipc.preview.closeDevTools",
+  (manager, tabId) => manager.closeDevTools(tabId),
 );
 const cancelPickElement = tabMethod(
   IpcChannels.PREVIEW_CANCEL_PICK_ELEMENT_CHANNEL,
@@ -472,16 +493,6 @@ const setAnnotationTheme = DesktopIpc.makeIpcMethod({
   }),
 });
 
-const setForwardedKeyChords = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.PREVIEW_SET_FORWARDED_KEY_CHORDS_CHANNEL,
-  payload: DesktopPreviewForwardedShortcutsInputSchema,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.preview.setForwardedKeyChords")(function* ({ shortcuts }) {
-    const manager = yield* PreviewManager.PreviewManager;
-    yield* manager.setForwardedKeyChords(shortcuts);
-  }),
-});
-
 const pickElement = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_PICK_ELEMENT_CHANNEL,
   payload: DesktopPreviewPickElementInputSchema,
@@ -569,6 +580,7 @@ const saveRecording = DesktopIpc.makeIpcMethod({
 
 export const methods = [
   setForwardedShortcuts,
+  setForwardedKeyChords,
   updateAnnotationVoice,
   createTab,
   closeTab,
@@ -590,6 +602,7 @@ export const methods = [
   setShown,
   setCaptureDrawn,
   openDevTools,
+  closeDevTools,
   clearCookies,
   clearCache,
   getPreviewConfig,
@@ -599,7 +612,6 @@ export const methods = [
   listPortForwards,
   sharesLoopback,
   setAnnotationTheme,
-  setForwardedKeyChords,
   setAnnotationSendEnabled,
   pickElement,
   cancelPickElement,

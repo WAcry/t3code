@@ -1,5 +1,4 @@
 import { parseNewThreadLink } from "@t3tools/client-runtime/prompt-links";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import {
   type LinkedPrompt,
   promptLinkAppPath,
@@ -7,6 +6,7 @@ import {
   promptLinkRepositoryName,
 } from "@t3tools/shared/promptLinks";
 import { parseThreadLinkPrompt } from "@t3tools/shared/promptLinksCopy";
+import { useRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -27,6 +27,28 @@ import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 
 const OPENER_STORAGE_KEY = "t3code:prompt-link-opener";
 const Opener = Schema.NullOr(Schema.Literals(["app", "browser"]));
+type Opener = typeof Opener.Type;
+
+// A reload, a tab the browser discarded, and Back all return to the same history entry, while
+// following the link again creates a new one. Only the new visit should launch the app.
+const launchedStorageKey = (historyEntryKey: string) =>
+  `t3code:prompt-link-launched:${historyEntryKey}`;
+
+function wasLaunched(historyEntryKey: string | undefined): boolean {
+  if (!historyEntryKey) return false;
+  try {
+    return sessionStorage.getItem(launchedStorageKey(historyEntryKey)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function markLaunched(historyEntryKey: string | undefined) {
+  if (!historyEntryKey) return;
+  try {
+    sessionStorage.setItem(launchedStorageKey(historyEntryKey), "1");
+  } catch {}
+}
 
 interface LinkSummary {
   readonly title: string;
@@ -123,11 +145,9 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
     <HostedPromptLinkLanding
       appPath={appPath}
       canContinue={canContinue}
-      openInAppRemembered={opener === "app"}
-      onChoose={(choice, remember) => {
-        if (remember) setOpener(choice);
-        if (choice === "browser") setContinued(true);
-      }}
+      opener={opener}
+      onOpenerChange={setOpener}
+      onContinue={() => setContinued(true)}
     />
   );
 }
@@ -135,29 +155,43 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
 function HostedPromptLinkLanding({
   appPath,
   canContinue,
-  openInAppRemembered,
-  onChoose,
+  opener,
+  onOpenerChange,
+  onContinue,
 }: {
   readonly appPath: string;
   readonly canContinue: boolean;
-  readonly openInAppRemembered: boolean;
-  readonly onChoose: (choice: "app" | "browser", remember: boolean) => void;
+  readonly opener: Opener;
+  readonly onOpenerChange: (opener: Opener) => void;
+  readonly onContinue: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
   const summary = summarize(appPath, m, locale);
-  const [remember, setRemember] = useState(false);
+  const historyEntryKey = useRouter().history.location.state.__TSR_key;
+  // Only a choice remembered before this page opened launches the app; remembering it here must not.
+  const [openOnLoad] = useState(() => opener === "app" && !wasLaunched(historyEntryKey));
+  const [lastChoice, setLastChoice] = useState(opener);
+  const [rememberNextChoice, setRememberNextChoice] = useState(false);
+  const remember = opener !== null || rememberNextChoice;
   const deepLink = promptLinkDeepLink(appPath);
   const onPhone = /android|iphone|ipad/i.test(navigator.userAgent);
   const autoOpenedRef = useRef(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redirects window.location to the app deep link once when the user chose to always open in the app
   useEffect(() => {
-    if (!openInAppRemembered || !summary.ok || autoOpenedRef.current) return;
+    if (!openOnLoad || !summary.ok || autoOpenedRef.current) return;
     autoOpenedRef.current = true;
+    markLaunched(historyEntryKey);
     window.location.href = deepLink;
-  }, [deepLink, openInAppRemembered, summary.ok]);
+  }, [deepLink, historyEntryKey, openOnLoad, summary.ok]);
+
+  const choose = (choice: "app" | "browser") => {
+    setLastChoice(choice);
+    if (choice === "app") markLaunched(historyEntryKey);
+    if (remember) onOpenerChange(choice);
+  };
 
   if (!summary.ok) {
     return (
@@ -188,30 +222,25 @@ function HostedPromptLinkLanding({
         </Alert>
       ) : null}
       {prompt !== null ? (
-        <pre className="mt-5 max-h-72 overflow-auto rounded-lg border border-border bg-background p-3 text-body whitespace-pre-wrap">
+        <pre className="mt-5 max-h-72 overflow-auto rounded-lg border border-border bg-background p-3 text-sm whitespace-pre-wrap">
           {prompt.text}
         </pre>
       ) : null}
       {details.length > 0 ? (
-        <div className="mt-3 text-meta text-muted-foreground">
-          <Tooltip disabled={details.length < 2}>
-            <TooltipTrigger render={<span tabIndex={0} />}>{details[0]}</TooltipTrigger>
-            <TooltipPopup>
-              {details.slice(1).map((detail) => (
-                <span className="block" key={detail}>
-                  {detail}
-                </span>
-              ))}
-            </TooltipPopup>
-          </Tooltip>
-        </div>
+        <p className="mt-3 text-xs text-muted-foreground">{details.join(" · ")}</p>
       ) : null}
       <div className="mt-6 flex flex-wrap gap-2">
-        <Button render={<a href={deepLink} />} onClick={() => onChoose("app", remember)}>
+        <Button render={<a href={deepLink} />} onClick={() => choose("app")}>
           {onPhone ? gt`Open in app` : gt`Open in desktop app`}
         </Button>
         {canContinue ? (
-          <Button variant="secondary" onClick={() => onChoose("browser", remember)}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              choose("browser");
+              onContinue();
+            }}
+          >
             <T>Continue here</T>
           </Button>
         ) : null}
@@ -219,8 +248,14 @@ function HostedPromptLinkLanding({
           <T>Get T3 Code</T>
         </Button>
       </div>
-      <label className="mt-4 flex items-center gap-2 text-body text-muted-foreground">
-        <Checkbox checked={remember} onCheckedChange={(checked) => setRemember(checked === true)} />
+      <label className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+        <Checkbox
+          checked={remember}
+          onCheckedChange={(checked) => {
+            setRememberNextChoice(checked);
+            onOpenerChange(checked ? lastChoice : null);
+          }}
+        />
         <T>Remember my choice</T>
       </label>
     </StandalonePage>

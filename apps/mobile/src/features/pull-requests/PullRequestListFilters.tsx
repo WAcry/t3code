@@ -1,9 +1,10 @@
+import { useEnvironmentSymbol } from "../../state/environmentSymbol";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, useGT, useMessages, plural, part, type Msg } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Platform, ScrollView } from "react-native";
 import type { MenuProps } from "../../components/ui/Menu.types";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
-import { THREAD_LIST_V2_SIDEBAR_ROW_STYLE } from "../threads/thread-list-v2-row-appearance";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 import {
   DEFAULT_PR_LIST_CONTROLS,
@@ -55,7 +56,7 @@ const resolveOptions = <Key extends string>(
 const ROW_STYLE =
   Platform.OS === "android"
     ? { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }
-    : { paddingTop: 16, paddingBottom: 10, gap: 8 };
+    : { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10, gap: 8 };
 const id = (field: string, value: string) => JSON.stringify([field, value]);
 function choices(field: string, options: Readonly<Record<string, string>>, selected: string) {
   return Object.entries(options).map(([value, title]) => ({
@@ -77,7 +78,7 @@ export interface PullRequestFilterMenu {
  * the call so both the pills and the header it frames read the same menu.
  */
 export function usePullRequestListFilters(props: {
-  readonly environments: readonly { id: string; label: string }[];
+  readonly environments: readonly { id: EnvironmentId; label: string }[];
   readonly environmentId: string | null;
   readonly onEnvironmentChange: (id: string | null) => void;
   readonly value: PullRequestListControls;
@@ -268,6 +269,7 @@ export function usePullRequestListFilters(props: {
     ...(author && author !== "me" ? [author] : []),
     ...props.authors,
   ]).slice(0, 60);
+  const symbolOf = useEnvironmentSymbol();
   const environmentActions = choices(
     "environment",
     Object.fromEntries([
@@ -275,7 +277,12 @@ export function usePullRequestListFilters(props: {
       ...props.environments.map((environment) => [environment.id, environment.label]),
     ]),
     props.environmentId ?? "",
-  );
+  ).map((action) => {
+    const environment = props.environments.find(
+      (candidate) => id("environment", candidate.id) === action.id,
+    );
+    return environment === undefined ? action : { ...action, image: symbolOf(environment.id) };
+  });
   const stateActions = choices("state", resolveOptions(STATES, m), value.state);
   const involvementActions = choices(
     "involvement",
@@ -387,16 +394,11 @@ export function PullRequestListFilters(props: {
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ overflow: "visible" }}
-      // The first pill lines up with the rows' content: iOS rows use `px-4` on phone and the
-      // card padding in the sidebar; Android sidebar rows sit at 8dp margin + 12dp padding.
-      contentContainerClassName={Platform.OS === "ios" && !props.sidebar ? "px-4" : undefined}
+      // In the Android sidebar the first pill lines up with the rows' content instead
+      // (8dp row margin + 12dp padding).
       contentContainerStyle={
-        props.sidebar
-          ? {
-              ...ROW_STYLE,
-              paddingHorizontal:
-                Platform.OS === "android" ? 20 : THREAD_LIST_V2_SIDEBAR_ROW_STYLE.paddingHorizontal,
-            }
+        props.sidebar && Platform.OS === "android"
+          ? { ...ROW_STYLE, paddingHorizontal: 20 }
           : ROW_STYLE
       }
     >

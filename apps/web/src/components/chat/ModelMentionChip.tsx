@@ -1,8 +1,9 @@
 import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { brandProviderInstanceEntries, deriveProviderInstanceEntries } from "~/providerInstances";
 import { serverEnvironment } from "~/state/server";
@@ -117,10 +118,10 @@ export function ModelMentionChip(props: {
       accessibleLabel={gt`Model ${{ label: presentation.label }}`}
       copyMarkdown={props.source}
     >
-      <div className="space-y-1 p-2 text-body">
-        <p className="text-label">{presentation.label}</p>
+      <div className="space-y-1 p-2 text-sm">
+        <p className="font-medium">{presentation.label}</p>
         <p className="text-muted-foreground">{presentation.providerLabel}</p>
-        <p className="font-mono text-meta text-muted-foreground">{props.source}</p>
+        <p className="font-mono text-xs text-muted-foreground">{props.source}</p>
       </div>
     </ContextChipPopover>
   );

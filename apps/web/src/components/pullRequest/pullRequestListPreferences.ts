@@ -1,12 +1,12 @@
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as Schema from "effect/Schema";
 
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  ProjectId,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 
 export const PullRequestListSort = Schema.Literals([
   "ready",
@@ -24,7 +24,6 @@ export interface PullRequestListPreferences {
   readonly state: PullRequestListState;
   readonly environmentId?: EnvironmentId | undefined;
   readonly projectId?: ProjectId | undefined;
-  readonly projectEnvironmentId?: EnvironmentId;
   readonly host?: string | undefined;
   readonly q?: string | undefined;
   readonly draft?: "only" | "hide" | undefined;
@@ -47,24 +46,14 @@ const DEFAULT_PULL_REQUEST_LIST_PREFERENCES = {
 const TEXT_MAX = 200;
 const LABELS_MAX = 10;
 const BoundedPreference = Schema.String.check(Schema.isMaxLength(TEXT_MAX));
-const filterTextGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-export function boundPullRequestFilterText(value: string): string {
-  if (value.length <= TEXT_MAX) return value;
-  // Cut between grapheme clusters so a flag or joined emoji is never left half drawn.
-  let end = 0;
-  for (const { index, segment } of filterTextGraphemes.segment(value)) {
-    if (index + segment.length > TEXT_MAX) break;
-    end = index + segment.length;
-  }
-  return value.slice(0, end);
-}
+export const boundPullRequestFilterText = (value: string) => graphemePrefix(value, TEXT_MAX);
+
 export const PullRequestListPreferencesSchema = Schema.Struct({
   involvement: PullRequestInvolvement,
   state: PullRequestListState,
   environmentId: Schema.optional(EnvironmentId),
   projectId: Schema.optional(ProjectId),
-  projectEnvironmentId: Schema.optional(EnvironmentId),
   host: Schema.optional(BoundedPreference),
   q: Schema.optional(BoundedPreference),
   draft: PullRequestListFilters.fields.draft,
@@ -95,7 +84,6 @@ export function pullRequestListPreferences(
     state: search.state,
     ...(search.environmentId ? { environmentId: search.environmentId } : {}),
     ...(search.projectId ? { projectId: search.projectId } : {}),
-    ...(search.projectEnvironmentId ? { projectEnvironmentId: search.projectEnvironmentId } : {}),
     ...(search.host ? { host: boundPullRequestFilterText(search.host) } : {}),
     ...(search.q ? { q: boundPullRequestFilterText(search.q) } : {}),
     ...(search.draft ? { draft: search.draft } : {}),

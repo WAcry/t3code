@@ -6,9 +6,10 @@ import {
   AuthRelayReadScope,
   AuthRelayWriteScope,
   type AuthSessionState,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -17,6 +18,7 @@ import {
   ConnectOnboardingOptOutSchema,
   EMPTY_CONNECT_ONBOARDING_OPT_OUT_STATE,
 } from "~/cloud/connectOnboarding";
+import { isRestoredAccount } from "~/cloud/managedAuth";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
@@ -136,7 +138,11 @@ function ConfiguredConnectOnboardingDialog() {
     const nextAccount = isSignedIn && userId ? userId : null;
     if (nextAccount !== observedAccount) {
       setObservedAccount(nextAccount);
-      if (observedAccount !== undefined && nextAccount !== null) {
+      if (
+        observedAccount !== undefined &&
+        nextAccount !== null &&
+        !isRestoredAccount(nextAccount)
+      ) {
         setRequestedAccount(nextAccount);
       }
     }
@@ -302,7 +308,7 @@ function ConfiguredConnectOnboardingDialog() {
         </WizardPanel>
         <WizardFooter
           leading={
-            <label className="flex cursor-pointer items-center gap-2 self-start text-meta text-muted-foreground sm:self-center">
+            <label className="flex cursor-pointer items-center gap-2 self-start text-xs text-muted-foreground sm:self-center">
               <Checkbox
                 checked={dontShowAgain}
                 onCheckedChange={(checked) => setDontShowAgain(checked === true)}
@@ -370,7 +376,7 @@ function PublishStep({
   const gt = useGT();
   return (
     <div className="space-y-3">
-      <div className="rounded-card border border-border surface-card">
+      <div className="rounded-lg border">
         <OnboardingToggleRow
           title={gt`Publish this environment`}
           description={gt`Make this environment available to your other devices through T3 Connect.`}
@@ -395,9 +401,7 @@ function PublishStep({
           />
         ) : null}
       </div>
-      {operationError ? (
-        <p className="text-meta text-destructive-foreground">{operationError}</p>
-      ) : null}
+      {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
       {tunnelLimit !== null ? (
         <OnboardingTunnelLimitAlert onOpenAccountPage={onOpenAccountPage} />
       ) : null}
@@ -434,10 +438,10 @@ function OnboardingToggleRow({
   readonly onCheckedChange: (enabled: boolean) => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+    <div className="flex items-start justify-between gap-4 border-t border-border/60 px-4 py-3 first:border-t-0">
       <div className="min-w-0">
-        <p className="text-label text-strong-foreground">{title}</p>
-        <p className="mt-1 text-meta text-muted-foreground">{description}</p>
+        <p className="text-sm font-medium">{title}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
       </div>
       <Switch
         aria-label={title}
@@ -458,7 +462,7 @@ function DevicesStep() {
   const [discoveryReady, setDiscoveryReady] = useState(false);
 
   return (
-    <div className="overflow-hidden rounded-card border border-border surface-card">
+    <div className="overflow-hidden rounded-lg border">
       <CloudEnvironmentConnectRows
         primaryEnvironmentId={primaryEnvironment?.environmentId ?? null}
         savedEnvironments={savedEnvironments}
@@ -468,7 +472,7 @@ function DevicesStep() {
         empty={
           // Polling skips the skeleton, but "none published" is false until the first list returns.
           discoveryReady ? (
-            <p className="px-4 py-6 text-center text-body text-muted-foreground">
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
               <T>
                 No other environments are published to your account yet. Publish one from another
                 device and it will show up here.

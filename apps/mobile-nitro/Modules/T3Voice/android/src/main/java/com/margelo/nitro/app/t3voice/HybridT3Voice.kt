@@ -217,8 +217,8 @@ class HybridT3Voice : HybridT3VoiceSpec() {
           }
         }
       } catch (_: Throwable) {
-      } finally {
         recording.set(false)
+      } finally {
         runCatching { recorder.stop() }
         runCatching { recorder.release() }
         if (audioRecord === recorder) audioRecord = null
@@ -257,7 +257,9 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     runCatching { File(path).delete() }
   }
 
-  override fun decodeRecording(path: String): Promise<ArrayBuffer> = Promise.async {
+  override fun decodeRecording(path: String): Promise<ArrayBuffer> = readRecording(path)
+
+  override fun readRecording(path: String): Promise<ArrayBuffer> = Promise.async {
     val file = File(path)
     if (!file.exists()) throw IllegalArgumentException("Recording file does not exist")
     val bytes = file.readBytes()

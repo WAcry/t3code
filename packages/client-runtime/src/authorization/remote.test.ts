@@ -1,16 +1,21 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
-import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import {
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
   issueRemoteDpopWebSocketTicket,
   issueRemoteWebSocketTicket,
+  resolveDirectBearerWebSocketConnection,
   resolveRemoteDpopWebSocketConnectionUrl,
   resolveRemoteWebSocketConnectionUrl,
 } from "./remote.ts";
+import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RpcHttp from "../rpc/http.ts";
 
@@ -258,7 +263,7 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it.effect("omits analytics identifiers when signed into Connect", () =>
+  it.effect("keeps the ticket and omits account and device identifiers", () =>
     Effect.gen(function* () {
       const fetch = recordedFetch(
         Response.json({ ticket: "ws-ticket", expiresAt: "2026-05-01T12:05:00.000Z" }),
@@ -281,7 +286,55 @@ describe("remote environment authorization", () => {
         ),
       );
 
-      expect(Object.fromEntries(url.searchParams)).toEqual({ wsTicket: "ws-ticket" });
+      expect(url.toString()).toBe("wss://remote.example.com/ws?wsTicket=ws-ticket");
+    }),
+  );
+
+  it.effect("hedges a hung descriptor request and keeps waiting for a success", () =>
+    Effect.gen(function* () {
+      const attempts: Array<{
+        readonly resolve: (response: Response) => void;
+        readonly reject: (error: unknown) => void;
+      }> = [];
+      const fetchFn = (() =>
+        new Promise<Response>((resolve, reject) => {
+          attempts.push({ resolve, reject });
+        })) satisfies typeof fetch;
+      const fiber = yield* fetchRemoteEnvironmentDescriptor({
+        httpBaseUrl: "http://remote.example.com/",
+      }).pipe(provideRemoteHttp(fetchFn), Effect.forkChild({ startImmediately: true }));
+
+      yield* TestClock.adjust(Duration.millis(1_999));
+      expect(attempts).toHaveLength(1);
+      yield* TestClock.adjust(Duration.millis(1));
+      expect(attempts).toHaveLength(2);
+
+      // A failure after the hedge starts must not cancel the attempt that is about to succeed.
+      attempts[0]?.reject(new TypeError("Network request failed"));
+      attempts[1]?.resolve(
+        Response.json({
+          environmentId: "environment-remote",
+          label: "Remote environment",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0-test",
+          capabilities: { repositoryIdentity: true },
+        }),
+      );
+      expect(yield* Fiber.join(fiber)).toMatchObject({ environmentId: "environment-remote" });
+    }),
+  );
+
+  it.effect("strips saved analytics parameters and keeps direct bearer authorization", () =>
+    Effect.gen(function* () {
+      const connection = yield* resolveDirectBearerWebSocketConnection({
+        wsBaseUrl:
+          "wss://remote.example.com/?clientOwner=user&clientDevice=id&clientLabs=tools&connectionMethod=direct&clientSurface=web&orchestrationProtocol=2",
+        bearerToken: "bearer-token",
+      });
+      expect(connection).toEqual({
+        socketUrl: "wss://remote.example.com/ws?orchestrationProtocol=2",
+        socketHeaders: { authorization: "Bearer bearer-token" },
+      });
     }),
   );
 });

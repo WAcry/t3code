@@ -1,23 +1,19 @@
 import { useEffect } from "react";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@t3tools/client-runtime/text-paste";
 import { expect, it, vi } from "vite-plus/test";
-import type { ComposerContextReference } from "~/lib/composerContextReferences";
 import { act, render } from "../../../test/render";
 import {
   type ComposerImageAttachment,
   DraftId,
   composerTargetKey,
   useComposerDraftStore,
-  type ComposerFileAttachment,
 } from "../../composerDraftStore";
 import { questionAttachmentDraftId } from "../../questionAttachments";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
@@ -79,52 +75,6 @@ const compress = async (source: File) => {
 };
 const visiblePreparing = (targetKey: string) =>
   getPreparingComposerImages(targetKey).filter((image) => !image.hidden);
-
-function PasteHarness(props: {
-  readonly prompt: string;
-  readonly insertAttachmentReferences: (
-    references: ReadonlyArray<ComposerContextReference>,
-  ) => boolean;
-  readonly onIntake: (intake: Intake) => void;
-}) {
-  const intake = useComposerAttachmentIntake({
-    activeThreadId: ThreadId.make("thread-paste"),
-    activePendingProgress: null,
-    activePendingIsResponding: false,
-    pendingUserInputs: [],
-    supportsQuestionAttachments: false,
-    isLiteralPendingAnswer: false,
-    projectSelectionRequired: false,
-    questionAttachmentTarget: null,
-    attachmentTargetKey: "thread-paste",
-    attachmentDraftTarget: DraftId.make("thread-paste"),
-    fileStagingLimit: 1_000_000,
-    promptRef: { current: props.prompt },
-    composerImagesRef: { current: [] },
-    composerFilesRef: { current: [] },
-    composerEditorRef: { current: null },
-    isRevertingCheckpointRef: { current: false },
-    setThreadError: () => {},
-    countReservedAttachments: () => 0,
-    addComposerImage: (image: ComposerImageAttachment) => [image.id],
-    addComposerImagesToDraft: (images: ComposerImageAttachment[]) => images.map(({ id }) => id),
-    addComposerFilesToDraft: (files: ComposerFileAttachment[]) => {
-      const ids = files.map(({ id }) => id);
-      return { addedIds: ids, committedIds: ids };
-    },
-    removeComposerImageFromDraft: () => {},
-    insertAttachmentReferences: props.insertAttachmentReferences,
-  });
-  props.onIntake(intake);
-  return null;
-}
-
-const PNG = Uint8Array.from(
-  atob(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-  ),
-  (char) => char.charCodeAt(0),
-);
 
 it.each(["available", "full", "duplicate"] as const)(
   "finishes a cancelled question's screenshot and handles a waiting send (%s)",
@@ -194,6 +144,7 @@ it.each(["available", "full", "duplicate"] as const)(
             attachmentTargetKey: question,
             attachmentDraftTarget: question,
             fileStagingLimit: null,
+            indirectUploadRoute: null,
             promptRef: { current: "" },
             composerImagesRef: { current: [] },
             composerFilesRef: { current: [] },
@@ -290,6 +241,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
     attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: null,
+    indirectUploadRoute: null,
     promptRef: { current: "" },
     composerImagesRef,
     composerFilesRef: { current: [] },
@@ -334,37 +286,112 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
   expect(composerImagesRef.current).toHaveLength(2);
 });
 
-it("pasting an image and a file after text inserts a chip for each", async () => {
-  const actual = await vi.importActual<typeof import("../../lib/imageCompression")>(
-    "../../lib/imageCompression",
-  );
-  compression.prepare.mockReset().mockImplementation(actual.prepareImageForAttachment);
-  const insertAttachmentReferences = vi.fn(
-    (_references: ReadonlyArray<ComposerContextReference>) => true,
-  );
-  const intakes: Intake[] = [];
-  // The hook reads no route.
+it("keeps a file whose bytes differ from a held file with the same name, type and size", async () => {
+  const target = DraftId.make("intake-distinct-files");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  let intake!: Intake;
   await using _screen = await render(
-    <PasteHarness
-      prompt="Look at this "
-      insertAttachmentReferences={insertAttachmentReferences}
-      onIntake={(intake) => intakes.push(intake)}
+    <Harness
+      input={{
+        activeThreadId: ThreadId.make("thread"),
+        activePendingProgress: null,
+        activePendingIsResponding: false,
+        pendingUserInputs: [],
+        supportsQuestionAttachments: false,
+        isLiteralPendingAnswer: false,
+        projectSelectionRequired: false,
+        questionAttachmentTarget: null,
+        attachmentTargetKey: target,
+        attachmentDraftTarget: target,
+        fileStagingLimit: 1024 * 1024,
+        indirectUploadRoute: null,
+        promptRef: { current: "" },
+        composerImagesRef: { current: [] },
+        composerFilesRef: { current: [] },
+        composerEditorRef: { current: null },
+        isRevertingCheckpointRef: { current: false },
+        setThreadError: () => {},
+        countReservedAttachments: () => 0,
+        addComposerImage: (image) => [image.id],
+        addComposerImagesToDraft: () => [],
+        addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
+        removeComposerImageFromDraft: () => {},
+        insertAttachmentReferences: () => false,
+      }}
+      ready={(value) => {
+        intake = value;
+      }}
     />,
-    { router: false },
+  );
+  const notes = (text: string) => new File([text], "notes.txt", { type: "text/plain" });
+  await act(() => intake.addComposerAttachments([notes("abc")]));
+  await act(() => intake.addComposerAttachments([notes("abc")]));
+  await act(() => intake.addComposerAttachments([notes("xyz")]));
+  await act(() => intake.addComposerAttachments([notes("def"), notes("def")]));
+
+  const files = store.getComposerDraft(target)?.files ?? [];
+  expect(await Promise.all(files.map((file) => file.file?.text()))).toEqual(["abc", "xyz", "def"]);
+});
+
+it("keeps an edited copy of a file restored after reload without its bytes", async () => {
+  const target = DraftId.make("intake-restored-file");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  // A reload restores an uploaded file with its upload id but no bytes.
+  store.addFiles(target, [
+    {
+      type: "file",
+      id: "restored-notes",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      file: null,
+      uploadedAttachmentId: "uploaded-notes",
+      uploadEnvironmentId: EnvironmentId.make("environment"),
+    },
+  ]);
+  let intake!: Intake;
+  await using _screen = await render(
+    <Harness
+      input={{
+        activeThreadId: ThreadId.make("thread"),
+        activePendingProgress: null,
+        activePendingIsResponding: false,
+        pendingUserInputs: [],
+        supportsQuestionAttachments: false,
+        isLiteralPendingAnswer: false,
+        projectSelectionRequired: false,
+        questionAttachmentTarget: null,
+        attachmentTargetKey: target,
+        attachmentDraftTarget: target,
+        fileStagingLimit: 1024 * 1024,
+        indirectUploadRoute: null,
+        promptRef: { current: "" },
+        composerImagesRef: { current: [] },
+        composerFilesRef: { current: [] },
+        composerEditorRef: { current: null },
+        isRevertingCheckpointRef: { current: false },
+        setThreadError: () => {},
+        countReservedAttachments: () => 0,
+        addComposerImage: (image) => [image.id],
+        addComposerImagesToDraft: () => [],
+        addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
+        removeComposerImageFromDraft: () => {},
+        insertAttachmentReferences: () => false,
+      }}
+      ready={(value) => {
+        intake = value;
+      }}
+    />,
+  );
+  await act(() =>
+    intake.addComposerAttachments([new File(["gold"], "notes.txt", { type: "text/plain" })]),
   );
 
-  await intakes
-    .at(-1)
-    ?.addComposerAttachments([
-      new File([PNG], "shot.png", { type: "image/png" }),
-      new File(["notes"], "notes.txt", { type: "text/plain" }),
-    ]);
-
-  expect(
-    insertAttachmentReferences.mock.calls.map(([references]) =>
-      references.map(({ kind, label }) => `${kind}:${label}`),
-    ),
-  ).toEqual([["file:notes.txt"], ["image:shot.png"]]);
+  const files = store.getComposerDraft(target)?.files ?? [];
+  expect(files.map((file) => file.id)).toContain("restored-notes");
+  expect(await Promise.all(files.map((file) => file.file?.text()))).toEqual([undefined, "gold"]);
 });
 
 it("names folded pastes from the draft's current files", async () => {
@@ -385,6 +412,7 @@ it("names folded pastes from the draft's current files", async () => {
     attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: 1024 * 1024,
+    indirectUploadRoute: null,
     promptRef: { current: "" },
     composerImagesRef: { current: [] },
     // Lags the store until React commits, as in the composer.
@@ -492,6 +520,7 @@ it("falls back to local file paths when files exceed attachment limits", async (
     attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: limit,
+    indirectUploadRoute: null,
     promptRef: { current: "" },
     composerImagesRef: { current: [] },
     composerFilesRef: { current: [] },
@@ -599,4 +628,66 @@ it("falls back to local file paths when files exceed attachment limits", async (
     threadId,
     "'huge.png' is too large to attach, even after compression.",
   );
+});
+
+it("adds a pasted file whose held match was removed while a path fallback ran", async () => {
+  const target = DraftId.make("intake-distinct-files-removed");
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  const limit = 1024 * 1024;
+  const fallbackStarted = deferred<void>();
+  const fallback = deferred<{ insertedCount: number; failedEntries: [] }>();
+  const archive = oversizedFile("archive.7z", limit + 1);
+  let intake!: Intake;
+  await using _screen = await render(
+    <Harness
+      input={{
+        activeThreadId: ThreadId.make("thread"),
+        activePendingProgress: null,
+        activePendingIsResponding: false,
+        pendingUserInputs: [],
+        supportsQuestionAttachments: false,
+        isLiteralPendingAnswer: false,
+        projectSelectionRequired: false,
+        questionAttachmentTarget: null,
+        attachmentTargetKey: target,
+        attachmentDraftTarget: target,
+        fileStagingLimit: limit,
+        indirectUploadRoute: null,
+        promptRef: { current: "" },
+        composerImagesRef: { current: [] },
+        composerFilesRef: { current: [] },
+        composerEditorRef: { current: null },
+        isRevertingCheckpointRef: { current: false },
+        setThreadError: () => {},
+        countReservedAttachments: () => 0,
+        addComposerImage: (image) => [image.id],
+        addComposerImagesToDraft: () => [],
+        addComposerFilesToDraft: (files, options) => store.addFiles(target, files, options),
+        removeComposerImageFromDraft: () => {},
+        insertAttachmentReferences: () => false,
+        createLocalFileFallbackPathResolver: () => (file) =>
+          file === archive ? "/Users/test/Downloads/archive.7z" : null,
+        insertLocalFileFallbackPaths: () => {
+          fallbackStarted.resolve();
+          return fallback.promise;
+        },
+      }}
+      ready={(value) => {
+        intake = value;
+      }}
+    />,
+  );
+  const notes = (text: string) => new File([text], "notes.txt", { type: "text/plain" });
+  await act(() => intake.addComposerAttachments([notes("blue")]));
+  const original = store.getComposerDraft(target)!.files[0]!;
+
+  const paste = intake.addComposerAttachments([notes("gold"), archive]);
+  await fallbackStarted.promise;
+  act(() => store.removeFile(target, original.id));
+  fallback.resolve({ insertedCount: 1, failedEntries: [] });
+  await act(() => paste);
+
+  const files = store.getComposerDraft(target)?.files ?? [];
+  expect(await Promise.all(files.map((file) => file.file?.text()))).toEqual(["gold"]);
 });

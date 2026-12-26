@@ -4,19 +4,18 @@ import {
   RelayConnectionTarget,
   type EnvironmentConnectionPhase,
 } from "@t3tools/client-runtime/connection";
-import {
-  CALM_HOST_PRESSURE,
-  EnvironmentId,
-  type KeybindingRule,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { KeybindingRule } from "@t3tools/contracts/keybindings";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import {
   DEFAULT_KEYBINDINGS,
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
   extractKeybindingOverrides,
 } from "@t3tools/shared/keybindings";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -24,13 +23,16 @@ import {
   WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
 } from "../connection/runtime";
 import { resolveShortcutCommand } from "../keybindings";
-import { withoutHostPressure } from "./presentation";
+import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import {
   createProviderLastCheckedAtAtom,
   createShortcutKeybindingsAtom,
   latestProviderCheckedAt,
+  primaryRelayTracingAllowedAtom,
   providerManualRefreshStampAtom,
+  serverEnvironment,
 } from "./server";
+import { environmentSession } from "./session";
 
 const PRIMARY = EnvironmentId.make("primary");
 const A = EnvironmentId.make("a");
@@ -40,10 +42,11 @@ const B = EnvironmentId.make("b");
 const SWAPPED: KeybindingRule[] = [{ key: "mod+n", command: "chat.newLocal" }];
 const STALE: KeybindingRule[] = [{ key: "mod+n", command: "chat.newWithoutProject" }];
 
-function config(rules: readonly KeybindingRule[]) {
+function config(rules: readonly KeybindingRule[], relayTracingAllowed?: boolean) {
   return {
     keybindings: compileResolvedKeybindingsConfig(rules),
     providers: [],
+    observability: { relayTracingAllowed },
   } as unknown as ServerConfig;
 }
 
@@ -300,26 +303,58 @@ describe("createShortcutKeybindingsAtom", () => {
   });
 });
 
-it("keeps serverConfig reference stable across hostPressure updates", () => {
-  const base = config([]);
-  const initial = withoutHostPressure(base, null);
-  expect(initial).toBe(base);
+it("clears relay tracing permission when the primary session ends", () => {
+  const allowed = config([], true);
+  const sessionConfig = Atom.make<ServerConfig | null>(allowed);
+  using _session = vi
+    .spyOn(environmentSession, "initialConfigValueAtom")
+    .mockReturnValue(sessionConfig);
+  // The previous session's config stream can retain its last live value across disconnect.
+  const lastProjection = serverEnvironment.configProjection({ environmentId: PRIMARY, input: {} });
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [primaryEnvironmentIdAtom, PRIMARY],
+      [
+        lastProjection,
+        AsyncResult.success({
+          config: allowed,
+          latestEvent: { type: "snapshot", config: allowed },
+          source: "live",
+        }),
+      ],
+    ],
+  });
+  registries.push(registry);
+  const answers: Array<boolean | null> = [];
+  registry.subscribe(primaryRelayTracingAllowedAtom, (answer) => answers.push(answer), {
+    immediate: true,
+  });
 
-  const severe = { ...base, hostPressure: { ...CALM_HOST_PRESSURE, memory: "severe" as const } };
-  const afterSevere = withoutHostPressure(severe, initial);
-  expect(afterSevere).toBe(initial);
+  registry.set(sessionConfig, null);
+  registry.set(sessionConfig, config([], false));
 
-  const changed = {
-    ...base,
-    hostPressure: { ...CALM_HOST_PRESSURE, cpu: "severe" as const },
-  };
-  expect(withoutHostPressure(changed, afterSevere)).toBe(initial);
+  expect(answers).toEqual([true, null, false]);
+});
 
-  const cleared = { ...base };
-  expect(withoutHostPressure(cleared, afterSevere)).toBe(initial);
+it("resumes relay tracing when the session's server goes from Off to Minimal", () => {
+  const off = config([], false);
+  using _session = vi
+    .spyOn(environmentSession, "initialConfigValueAtom")
+    .mockReturnValue(Atom.make<ServerConfig | null>(off));
+  const liveConfig = Atom.make<ServerConfig | null>(off);
+  using _live = vi.spyOn(serverEnvironment, "configValueAtom").mockReturnValue(liveConfig);
+  const registry = AtomRegistry.make({ initialValues: [[primaryEnvironmentIdAtom, PRIMARY]] });
+  registries.push(registry);
+  const answers: Array<boolean | null> = [];
+  registry.subscribe(primaryRelayTracingAllowedAtom, (answer) => answers.push(answer), {
+    immediate: true,
+  });
 
-  const updated = { ...base, providers: [] };
-  expect(withoutHostPressure(updated, afterSevere)).not.toBe(initial);
+  // The server's status push allows tracing, and a later opt-out withdraws it again.
+  registry.set(liveConfig, config([], true));
+  registry.set(liveConfig, config([], false));
+
+  expect(answers).toEqual([false, true, false]);
 });
 
 describe("web server config subscription options", () => {

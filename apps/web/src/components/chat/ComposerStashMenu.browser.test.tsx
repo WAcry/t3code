@@ -1,11 +1,15 @@
+import { RegistryProvider } from "@effect/atom-react";
+import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
+import { LayoutPaneContext, useLayoutPane } from "../../layout/layoutPaneContext";
 import { Dialog, DialogPopup } from "../ui/dialog";
-import { ComposerStashMenu } from "./ComposerStashMenu";
-import { BackgroundThreadContext } from "./backgroundThread";
+import { ComposerStashMenu, stashEntrySnippet } from "./ComposerStashMenu";
+import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
 
 function Composer({
   dialog = false,
@@ -95,38 +99,6 @@ const stash = () => page.getByRole("list", { name: "Stashed prompts" });
 const press = (keys: string) => userEvent.keyboard(keys);
 const focus = (element: Element) => act(async () => (element as HTMLElement).focus());
 
-it("preserves the stash under an app modal and resumes keyboard restoration afterward", async () => {
-  await using screen = await render(
-    <BackgroundThreadContext value={true}>
-      <Composer />
-    </BackgroundThreadContext>,
-  );
-  for (const key of ["ArrowDown", "Enter", "Escape"]) {
-    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
-    await act(() => {
-      document.body.dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(false);
-  }
-  await expect.element(editor()).toHaveValue("Unsent draft");
-  expect(stash().element().textContent).toContain("first prompt");
-  expect(stash().element().textContent).toContain("second prompt");
-
-  await screen.rerender(
-    <BackgroundThreadContext value={false}>
-      <Composer />
-    </BackgroundThreadContext>,
-  );
-  await act(() => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  });
-  await act(() => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
-  await expect.element(editor()).toHaveValue("second prompt");
-  await expect.element(stash()).not.toBeInTheDocument();
-});
-
 it("restores the highlighted prompt on Enter from the stash badge while keeping drawer button Enter native", async () => {
   await using _screen = await render(<Composer initialOpen={false} />);
   const badge = page.getByRole("button", { name: /Open stash/ }).element();
@@ -145,6 +117,22 @@ it("restores the highlighted prompt on Enter from the stash badge while keeping 
   await press("{Enter}");
   await expect.element(stash()).not.toBeInTheDocument();
   await expect.element(editor()).toHaveValue("second prompt");
+});
+
+it("keeps a stash in another pane open when Enter is sent to the document", async () => {
+  function UnfocusedComposer() {
+    const pane = useLayoutPane();
+    return (
+      <LayoutPaneContext value={{ ...pane, focused: false }}>
+        <Composer />
+      </LayoutPaneContext>
+    );
+  }
+  await using _screen = await render(<UnfocusedComposer />);
+  await expect.element(stash()).toBeVisible();
+  await press("{Enter}");
+  await expect.element(editor()).toHaveValue("Unsent draft");
+  await expect.element(stash()).toBeVisible();
 });
 
 it("ignores Shift and Alt on Mod+Backspace while still deleting on plain Mod+Backspace", async () => {
@@ -166,4 +154,55 @@ it("ignores Shift and Alt on Mod+Backspace while still deleting on plain Mod+Bac
 
   await press("{Meta>}{Backspace}{/Meta}");
   await expect.element(stash()).not.toBeInTheDocument();
+});
+
+it("keeps a stashed Arabic prompt right-to-left when it holds a tilde-fenced code block", () => {
+  const snippet = stashEntrySnippet({
+    id: "arabic",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    prompt:
+      "تحقق:\n~~~\nconst total = items.map(x => x.price).filter(Boolean);\nconsole.log(total)\n~~~\nهل يعمل؟",
+    attachments: [],
+    droppedImageNames: [],
+  });
+  expect(snippet.text).toMatch(/^تحقق: ~~~ const total/);
+  expect(snippet.direction).toBe("rtl");
+});
+
+it("shows a listed model mention in a stashed prompt as its slug and leaves other text alone", async () => {
+  const environmentId = EnvironmentId.make("stash-models");
+  await using _screen = await render(
+    <RegistryProvider
+      initialValues={[
+        [
+          modelMentionKeysAtom(environmentId),
+          new Set([
+            modelMentionKey("codex", "gpt-6.1"),
+            modelMentionKey("opencode", "anthropic/opus"),
+          ]),
+        ],
+      ]}
+    >
+      <ComposerStashMenu
+        environmentId={environmentId}
+        composerFormRef={{ current: null }}
+        entries={[
+          {
+            id: "models",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            prompt: `Compare ${formatComposerModelMention("codex", "gpt-6.1")} with (${formatComposerModelMention("opencode", "anthropic/opus")}). on data model:a/b`,
+            attachments: [],
+            droppedImageNames: [],
+          },
+        ]}
+        stashShortcutLabel={null}
+        onRestore={() => {}}
+        onDelete={() => {}}
+        onClose={() => {}}
+      />
+    </RegistryProvider>,
+  );
+  await expect
+    .element(stash().getByRole("button", { name: /Compare/ }))
+    .toHaveTextContent("Compare gpt-6.1 with (anthropic/opus). on data model:a/b");
 });

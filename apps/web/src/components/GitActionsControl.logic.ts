@@ -1,19 +1,16 @@
 import type {
   GitRunStackedActionResult,
   GitStackedAction,
-  PullRequestChangeBreakdown,
-  ReviewDiffPreviewSource,
   VcsStatusResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type { PullRequestChangeBreakdown } from "@t3tools/contracts/pullRequest";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 import { summarizeChangedFiles } from "@t3tools/shared/changedFileKind";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
-import { msg, select } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource, msg, select } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
-import {
-  sourceControlClients,
-  type ChangeRequestTerminology,
-} from "@t3tools/client-runtime/source-control-clients";
+import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
 import {
   changeRequestTerminologyFor,
   type DefaultBranchActionDialogCopy,
@@ -78,7 +75,7 @@ export function resolveGitActionProgressPresentation(
     readonly phaseStartedAtMs: number | null;
     readonly hookStartedAtMs: number | null;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GitActionProgressPresentation | null {
   if (
     !input.isRunning ||
@@ -108,7 +105,7 @@ export function resolveGitActionProgressPresentation(
 export function formatGitActionElapsed(
   startedAtMs: number | null,
   nowMs: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (startedAtMs === null) {
     return null;
@@ -128,7 +125,7 @@ export function buildMenuItems(
   gitStatus: VcsStatusResult | null,
   isBusy: boolean,
   hasPrimaryRemote = true,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GitActionMenuItem[] {
   if (!gitStatus) return [];
   const terminology = changeRequestTerminologyFor(gitStatus);
@@ -138,21 +135,10 @@ export function buildMenuItems(
   const hasOpenPr = gitStatus.pr?.state === "open";
   const isBehind = gitStatus.behindCount > 0;
   const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
   const canCommit = !isBusy && hasChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
+  const canPush = !isBusy && hasBranch && !isBehind && gitStatus.aheadCount > 0 && hasPrimaryRemote;
   const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasOpenPr &&
-    hasDefaultBranchDelta &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
+    !isBusy && hasBranch && !hasOpenPr && hasDefaultBranchDelta && !isBehind && hasPrimaryRemote;
 
   const commitItem: GitActionMenuItem = {
     id: "commit",
@@ -215,7 +201,7 @@ export function getMenuActionDisabledReason(
     isBusy: boolean;
     hasPrimaryRemote: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (!item.disabled) return null;
   if (isBusy) return resolve(msg("Git action in progress."));
@@ -241,7 +227,7 @@ export function getMenuActionDisabledReason(
     if (isBehind) {
       return resolve(msg("Branch is behind upstream. Pull/rebase before pushing."));
     }
-    if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+    if (!hasPrimaryRemote) {
       return resolve(msg('Add an "origin" remote before pushing.'));
     }
     if (!isAhead) {
@@ -262,7 +248,7 @@ export function getMenuActionDisabledReason(
       )}.`,
     );
   }
-  if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+  if (!hasPrimaryRemote) {
     return resolve(
       msg`Add an "origin" remote before creating a ${select(
         { term: changeRequestTermKind(terminology) },
@@ -328,7 +314,7 @@ export function resolveQuickAction(
   isBusy: boolean,
   isDefaultRef = false,
   hasPrimaryRemote = true,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): GitQuickAction {
   if (isBusy) {
     return {
@@ -376,7 +362,7 @@ export function resolveQuickAction(
   }
 
   if (hasChanges) {
-    if (isBehind || (!gitStatus.hasUpstream && !hasPrimaryRemote)) {
+    if (isBehind || !hasPrimaryRemote) {
       return {
         label: resolve(msg({ context: "verb, git action" })`Commit`),
         disabled: false,
@@ -409,13 +395,15 @@ export function resolveQuickAction(
     };
   }
 
+  const openPublishAction = (): GitQuickAction => ({
+    label: resolve(msg("Publish repository")),
+    disabled: false,
+    kind: "open_publish",
+  });
+
   if (!gitStatus.hasUpstream) {
     if (!hasPrimaryRemote) {
-      return {
-        label: resolve(msg("Publish repository")),
-        disabled: false,
-        kind: "open_publish",
-      };
+      return openPublishAction();
     }
     if (!isAhead) {
       if (hasOpenPr) {
@@ -476,6 +464,9 @@ export function resolveQuickAction(
   }
 
   if (isAhead) {
+    if (!hasPrimaryRemote) {
+      return openPublishAction();
+    }
     if (hasOpenPr || isDefaultRef) {
       return {
         label: resolve(msg({ context: "verb, git action" })`Push`),
@@ -511,6 +502,9 @@ export function resolveQuickAction(
   }
 
   if (hasDefaultBranchDelta && !isDefaultRef) {
+    if (!hasPrimaryRemote) {
+      return openPublishAction();
+    }
     return {
       label: resolve(
         msg`Create ${select(
@@ -543,7 +537,7 @@ export function resolveDefaultBranchActionDialogCopy(
     includesCommit: boolean;
     terminology: ChangeRequestTerminology;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): DefaultBranchActionDialogCopy {
   const branch = input.branchName;
   const term = changeRequestTermKind(input.terminology);
@@ -614,7 +608,7 @@ export function resolveFeatureBranchUnavailableReason(
     branchName: string;
     hasWorkingTreeChanges: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (!input.hasWorkingTreeChanges) {
     return resolve(
@@ -736,130 +730,4 @@ export function resolveChangesTotals(
           )
         : null,
   };
-}
-
-/** Title of the running action's progress popover (pen F8fwH). */
-export function gitStackedActionTitle(
-  action: GitStackedAction,
-  terminology: ChangeRequestTerminology = sourceControlClients.get(undefined).changeRequest,
-  resolve: MessageResolver = m,
-): string {
-  switch (action) {
-    case "commit":
-      return resolve(msg({ context: "verb, git action" })`Commit`);
-    case "push":
-      return resolve(msg({ context: "verb, git action" })`Push`);
-    case "create_pr":
-      return resolve(
-        msg`Create ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      );
-    case "commit_push":
-      return resolve(msg("Commit & push"));
-    case "commit_push_pr":
-      return resolve(
-        msg`Commit, push & ${select(
-          { term: changeRequestTermKind(terminology) },
-          {
-            mr: "MR",
-            cr: "change request",
-            other: "PR",
-          },
-        )}`,
-      );
-  }
-}
-
-export interface GitSyncMenuItem {
-  readonly id: "commit_push" | "pull" | "sync";
-  readonly label: string;
-  readonly disabled: boolean;
-  /** Shown under the item while it is disabled. */
-  readonly disabledReason: string | null;
-}
-
-function syncMenuItem(
-  id: GitSyncMenuItem["id"],
-  label: string,
-  disabledReason: string | null,
-): GitSyncMenuItem {
-  return { id, label, disabled: disabledReason !== null, disabledReason };
-}
-
-/**
- * The menu rows that move the branch against its upstream: commit & push, pull, and sync
- * (pull, then push what is still ahead). Each is null when the repository cannot offer it at
- * all, such as pull without an upstream.
- */
-export function buildSyncMenuItems(
-  gitStatus: VcsStatusResult | null,
-  isBusy: boolean,
-  hasPrimaryRemote = true,
-  resolve: MessageResolver = m,
-): {
-  readonly commitPush: GitSyncMenuItem | null;
-  readonly pull: GitSyncMenuItem | null;
-  readonly sync: GitSyncMenuItem | null;
-} {
-  if (!gitStatus) return { commitPush: null, pull: null, sync: null };
-  const busyReason = isBusy ? resolve(msg("Git action in progress.")) : null;
-  const detachedReason =
-    gitStatus.refName === null ? resolve(msg("Detached HEAD: check out a branch first.")) : null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const isAhead = gitStatus.aheadCount > 0;
-  const isBehind = gitStatus.behindCount > 0;
-  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
-
-  const commitPush =
-    hasPrimaryRemote || gitStatus.hasUpstream
-      ? syncMenuItem(
-          "commit_push",
-          resolve(msg("Commit & push")),
-          busyReason ??
-            detachedReason ??
-            (!hasChanges
-              ? resolve(msg("Worktree is clean. Make changes before committing."))
-              : isBehind
-                ? resolve(msg("Branch is behind upstream. Pull first."))
-                : !gitStatus.hasUpstream && !canPushWithoutUpstream
-                  ? resolve(msg('Add an "origin" remote before pushing.'))
-                  : null),
-        )
-      : null;
-
-  if (!gitStatus.hasUpstream) return { commitPush, pull: null, sync: null };
-
-  const pull = syncMenuItem(
-    "pull",
-    resolve(msg("Pull")),
-    busyReason ??
-      detachedReason ??
-      (isAhead && isBehind
-        ? resolve(msg("Branch has diverged from upstream. Rebase/merge first."))
-        : !isBehind
-          ? resolve(msg("Already up to date with upstream."))
-          : hasChanges
-            ? resolve(msg("Commit or stash local changes before pulling."))
-            : null),
-  );
-  const sync = syncMenuItem(
-    "sync",
-    resolve(msg("Sync ref")),
-    busyReason ??
-      detachedReason ??
-      (isAhead && isBehind
-        ? resolve(msg("Branch has diverged from upstream. Rebase/merge first."))
-        : !isAhead && !isBehind
-          ? resolve(msg("Branch is up to date. No action needed."))
-          : hasChanges
-            ? resolve(msg("Commit or stash local changes before syncing."))
-            : null),
-  );
-  return { commitPush, pull, sync };
 }

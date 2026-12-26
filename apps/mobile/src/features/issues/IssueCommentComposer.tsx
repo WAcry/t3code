@@ -5,8 +5,9 @@ import {
   finishIssueCommentPost,
   issueCommentDraftAtom,
 } from "@t3tools/client-runtime/state/issues";
-import type { EnvironmentId, IssueCommentAudience } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { IssueCommentAudience } from "@t3tools/contracts/issue";
+import { useMessages, useGT } from "gt-react-native";
 import { useContext, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -24,11 +25,7 @@ import {
   useComposerChrome,
   useComposerTextStyle,
 } from "../../components/ComposerSurface";
-import {
-  ComposerInlineControl,
-  ComposerSendPill,
-  ComposerSendPillSlot,
-} from "../../components/ComposerToolbar";
+import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
@@ -65,6 +62,7 @@ export function IssueCommentComposer(props: {
   readonly onHeightChange: (height: number) => void;
   readonly onFocusChange: (focused: boolean) => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const draftAtom = issueCommentDraftAtom(props.environmentId, props.issueUrl);
@@ -97,7 +95,7 @@ export function IssueCommentComposer(props: {
     onChangeDraftMessage: changeDraft,
     onChangeSelection: setSelection,
   });
-  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state);
+  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, m);
   // The bars cover the draft from the start of recording until the transcript lands.
   const dictationCoversDraft =
     !voiceInput.draftHadText &&
@@ -129,11 +127,11 @@ export function IssueCommentComposer(props: {
     });
   };
   const sendButton = (
-    <ComposerSendPillSlot
+    <ComposerActionButton
       size={chrome.controlSize}
       accessibilityLabel={posting ? gt`Posting comment` : gt`Post comment`}
       icon="arrow.up"
-      kind="action"
+      variant="primary"
       disabled={!canSend}
       onPress={() => void send()}
     />
@@ -292,7 +290,7 @@ export function IssueCommentComposer(props: {
               >
                 {props.blocked}
               </Text>
-              <ComposerSendPill size={chrome.controlSize}>{sendButton}</ComposerSendPill>
+              {sendButton}
             </View>
           ) : (
             <>
@@ -312,10 +310,8 @@ export function IssueCommentComposer(props: {
                     style={{ paddingLeft: EDITOR_LEADING_INSET - 8 }}
                   >
                     <View className="min-w-0 flex-1 items-start">{audienceMenu}</View>
-                    <ComposerSendPill size={chrome.controlSize}>
-                      {dictationButton}
-                      {sendButton}
-                    </ComposerSendPill>
+                    {dictationButton}
+                    {sendButton}
                   </View>
                 </View>
               ) : (
@@ -347,10 +343,8 @@ export function IssueCommentComposer(props: {
                           : undefined
                       }
                     >
-                      <ComposerSendPill size={chrome.controlSize}>
-                        {dictationButton}
-                        {sendButton}
-                      </ComposerSendPill>
+                      {dictationButton}
+                      {sendButton}
                     </View>
                   </View>
                 </View>

@@ -86,6 +86,8 @@ it("isolates a failing page pane and keeps its tab strip", async () => {
   await expect.element(page.getByText("Pull requests")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "New tab" })).toBeVisible();
 
+  // Only the deliberately failed import above should have its React error suppressed.
+  _restoreError.mockRestore();
   restorePage();
   await userEvent.click(page.getByRole("button", { name: "Retry" }));
   await expect.element(page.getByRole("searchbox", { name: "Search issues" })).toBeVisible();

@@ -1,20 +1,12 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   ISSUE_CANDIDATES_QUERY_MAX_LENGTH,
-  type EnvironmentId,
   type IssueInvolvement,
   type IssueListState,
-  type ProjectId,
-} from "@t3tools/contracts";
-import {
-  FolderGit2Icon,
-  LayersIcon,
-  ListFilterIcon,
-  TagIcon,
-  UserIcon,
-  UsersRoundIcon,
-} from "lucide-react";
+} from "@t3tools/contracts/issue";
+import { FolderGit2Icon, LayersIcon, ListFilterIcon, TagIcon, UserIcon } from "lucide-react";
 import { T, useGT, plural, part } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -35,6 +27,7 @@ import {
 } from "~/components/ui/menu";
 import { useIssueFilterCandidates } from "~/state/issues";
 import { useDebouncedValue } from "~/state/queries";
+import { textDirection } from "~/textDirection";
 
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 
@@ -44,7 +37,6 @@ import {
   type PullRequestFilterOption,
 } from "../pullRequest/PullRequestListFilters";
 import { pullRequestLabelColor } from "../pullRequest/pullRequestList.logic";
-import { IssueGlyph } from "./issuePresentation";
 import {
   issueFilterAssigneeChoices,
   issueFilterLabelChoices,
@@ -81,13 +73,13 @@ export function IssueFiltersMenu(props: {
   const scopes = open ? props.scopes : [];
   return (
     <Menu onOpenChange={setOpen}>
-      <MenuTrigger render={<Button variant="secondary" />}>
+      <MenuTrigger render={<Button variant="outline" />}>
         <ListFilterIcon className="size-4" />
         <span>
           <T>Filters</T>
         </span>
         {count > 0 ? (
-          <span className="rounded-full bg-muted px-1.5 text-meta text-muted-foreground tabular-nums">
+          <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">
             {count}
           </span>
         ) : null}
@@ -95,14 +87,12 @@ export function IssueFiltersMenu(props: {
       <MenuPopup align="end" side="bottom">
         <PullRequestFilterRadioSubmenu
           label={gt({ context: "issue state filter" })`State`}
-          icon={IssueGlyph.issue}
           value={props.state}
           options={props.stateOptions}
           onChange={props.onState}
         />
         <PullRequestFilterRadioSubmenu
           label={gt`Involvement`}
-          icon={UsersRoundIcon}
           value={props.involvement}
           options={props.involvementOptions}
           onChange={props.onInvolvement}
@@ -112,10 +102,16 @@ export function IssueFiltersMenu(props: {
             <MenuSubTrigger>
               <FolderGit2Icon aria-hidden className="size-3.5" />
               <span className="flex-1">{gt`Projects`}</span>
-              <span className="min-w-0 max-w-32 truncate text-meta text-muted-foreground">
+              <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
                 {props.hiddenProjects.size === 0
                   ? gt`All projects`
-                  : gt`${{ hidden: props.hiddenProjects.size }} hidden`}
+                  : gt`${plural(
+                      { hidden: props.hiddenProjects.size },
+                      {
+                        one: part`${{ hidden: props.hiddenProjects.size }} hidden`,
+                        other: part`${{ hidden: props.hiddenProjects.size }} hidden`,
+                      },
+                    )}`}
               </span>
             </MenuSubTrigger>
             <MenuSubPopup>
@@ -135,7 +131,7 @@ export function IssueFiltersMenu(props: {
               <span className="flex-1">
                 <T>Labels</T>
               </span>
-              <span className="min-w-0 max-w-32 truncate text-meta text-muted-foreground">
+              <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
                 {props.labels.length === 0
                   ? gt({ context: "no label filter" })`Any`
                   : props.labels.length === 1
@@ -161,7 +157,7 @@ export function IssueFiltersMenu(props: {
               <span className="flex-1">
                 <T>Assignee</T>
               </span>
-              <span className="min-w-0 max-w-32 truncate text-meta text-muted-foreground">
+              <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
                 {props.assignee ?? gt({ context: "no assignee filter" })`Anyone`}
               </span>
             </MenuSubTrigger>
@@ -233,7 +229,9 @@ function ProjectChoices(props: {
           >
             <span className="flex min-w-0 items-center gap-2">
               <ProjectFavicon project={project} className="size-3.5" />
-              <span className="min-w-0 flex-1 truncate">{project.title}</span>
+              <span className="min-w-0 flex-1 truncate" dir={textDirection(project.title)}>
+                {project.title}
+              </span>
             </span>
           </MenuCheckboxItem>
         );
@@ -302,7 +300,9 @@ function LabelChoices(props: {
                   className="size-2.5 shrink-0 rounded-full bg-muted-foreground"
                   {...(dot ? { style: { backgroundColor: dot } } : {})}
                 />
-                <span className="min-w-0 flex-1 truncate">{label.name}</span>
+                <span className="min-w-0 flex-1 truncate" dir={textDirection(label.name)}>
+                  {label.name}
+                </span>
               </span>
             </MenuCheckboxItem>
           );
@@ -370,11 +370,9 @@ function AssigneeChoices(props: {
           </MenuRadioItem>
           {visible.map((actor) => (
             <MenuRadioItem key={actor.login} value={actor.login}>
-              <span className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="truncate">{actor.login}</span>
-                {actor.name ? (
-                  <span className="min-w-0 truncate text-muted-foreground">{actor.name}</span>
-                ) : null}
+              <span className="min-w-0 flex-1 truncate">
+                {actor.login}
+                {actor.name ? <span className="text-muted-foreground"> · {actor.name}</span> : null}
               </span>
             </MenuRadioItem>
           ))}

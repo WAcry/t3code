@@ -1,4 +1,3 @@
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 /* oxlint-disable react/no-array-index-key -- Notebook cells and outputs retain their saved source order. */
 import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
@@ -39,7 +38,9 @@ function notebookCellFileName(kind: "code" | "raw", language: string) {
 }
 
 function NotebookSource(props: { readonly name: string; readonly text: string }) {
-  const [height, setHeight] = useState(Math.min(360, props.text.split("\n").length * 20 + 16));
+  const [height, setHeight] = useState(() =>
+    Math.min(360, props.text.split("\n", 18).length * 20 + 16),
+  );
   const measure = (node: HTMLElement) => {
     setHeight(Math.min(360, Math.ceil(node.getBoundingClientRect().height)));
   };
@@ -47,6 +48,31 @@ function NotebookSource(props: { readonly name: string; readonly text: string })
     <div className="flex min-h-0 flex-col" style={{ height }}>
       <ReadOnlySourcePreview {...props} onPostRender={measure} />
     </div>
+  );
+}
+
+function NotebookText(props: { readonly text: string }) {
+  return (
+    <pre className="overflow-x-auto p-4 text-xs whitespace-pre-wrap break-words">{props.text}</pre>
+  );
+}
+
+function NotebookImage(props: {
+  readonly src: string;
+  readonly alt: string;
+  readonly fallback: string | undefined;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string>();
+  if (failedSrc === props.src && props.fallback?.trim())
+    return <NotebookText text={props.fallback} />;
+  return (
+    <img
+      src={props.src}
+      alt={props.alt}
+      loading="lazy"
+      className="max-h-96 max-w-full p-4 object-contain"
+      onError={() => setFailedSrc(props.src)}
+    />
   );
 }
 
@@ -63,11 +89,15 @@ export default function NotebookPreview(props: {
   const scroll = useRef<HTMLDivElement>(null);
   const savePosition = (root: HTMLElement, expanded: number) => {
     const top = root.getBoundingClientRect().top;
-    const cells = Array.from(cellsOf(root));
-    const cell = Math.max(
-      0,
-      cells.findIndex((node) => node.getBoundingClientRect().bottom > top),
-    );
+    const cells = cellsOf(root);
+    let low = 0;
+    let high = cells.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (cells[mid]!.getBoundingClientRect().bottom > top) high = mid;
+      else low = mid + 1;
+    }
+    const cell = low < cells.length ? low : 0;
     savedPositions.set(positionKey, {
       visible: expanded,
       cell,
@@ -136,30 +166,20 @@ export default function NotebookPreview(props: {
   return (
     <>
       <div
-        className="flex flex-wrap gap-x-3 border-b border-border/60 px-3 py-2 text-meta text-muted-foreground tabular-nums"
+        className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground tabular-nums"
         role="status"
       >
-        <Tooltip>
-          <TooltipTrigger render={<span tabIndex={0} />}>
-            {gt`${plural(
-              { count: props.notebook.cells.length },
-              {
-                one: part`${{ formatted: props.notebook.cells.length.toLocaleString() }} cell`,
-                other: part`${{ formatted: props.notebook.cells.length.toLocaleString() }} cells`,
-              },
-            )}`}
-          </TooltipTrigger>
-          <TooltipPopup>
-            <span className="block">{props.notebook.language}</span>
-            {props.sizeBytes !== undefined ? (
-              <span className="block">
-                {props.sizeBytes === 0
-                  ? gt`0 bytes`
-                  : formatAttachmentSize(props.sizeBytes, messages, locale)}
-              </span>
-            ) : null}
-          </TooltipPopup>
-        </Tooltip>
+        {gt`${plural(
+          { count: props.notebook.cells.length },
+          {
+            one: part`${{ formatted: props.notebook.cells.length.toLocaleString(locale) }} cell`,
+            other: part`${{ formatted: props.notebook.cells.length.toLocaleString(locale) }} cells`,
+          },
+        )}`}{" "}
+        · {props.notebook.language}
+        {props.sizeBytes !== undefined
+          ? ` · ${props.sizeBytes === 0 ? gt`0 bytes` : formatAttachmentSize(props.sizeBytes, messages, locale)}`
+          : ""}
       </div>
       <FileSurfaceNotice>
         <T>Saved outputs only. Code is never executed.</T>
@@ -180,17 +200,10 @@ export default function NotebookPreview(props: {
               <section
                 key={index}
                 aria-label={gt`Cell ${{ number: String(index + 1) }}`}
-                className="min-w-0 overflow-hidden rounded-md border border-border/60"
+                className="min-w-0 overflow-clip rounded-md border border-border/60"
               >
-                <div className="flex items-center gap-3 border-b border-border/60 bg-muted/30 px-3 py-1.5 text-meta text-muted-foreground">
-                  <Tooltip>
-                    <TooltipTrigger render={<span tabIndex={0} />}>
-                      {gt`Cell ${{ number: String(index + 1) }}`}
-                    </TooltipTrigger>
-                    <TooltipPopup>
-                      {cell.kind === "code" ? props.notebook.language : cell.kind}
-                    </TooltipPopup>
-                  </Tooltip>
+                <div className="border-b border-border/60 bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+                  {cell.kind === "code" ? props.notebook.language : cell.kind} · {index + 1}
                 </div>
                 {cell.kind === "markdown" ? (
                   <ChatMarkdown
@@ -229,16 +242,13 @@ export default function NotebookPreview(props: {
                           />
                         ) : null
                       ) : output.kind === "image" ? (
-                        <img
+                        <NotebookImage
                           src={output.text}
                           alt={gt`Cell ${{ number: String(index + 1) }} output`}
-                          loading="lazy"
-                          className="max-h-96 max-w-full p-4 object-contain"
+                          fallback={output.fallback}
                         />
                       ) : (
-                        <pre className="overflow-x-auto p-4 text-meta whitespace-pre-wrap break-words">
-                          {output.text}
-                        </pre>
+                        <NotebookText text={output.text} />
                       )}
                     </div>
                   );
@@ -246,14 +256,14 @@ export default function NotebookPreview(props: {
               </section>
             ))}
             {props.notebook.cells.length === 0 ? (
-              <p className="text-body text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 <T>This notebook is empty.</T>
               </p>
             ) : null}
             {visible < props.notebook.cells.length ? (
               <div className="select-none">
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
                   onClick={() => {
                     if (scroll.current) savePosition(scroll.current, visible + 20);

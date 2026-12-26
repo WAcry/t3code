@@ -24,6 +24,32 @@ Style with Tailwind classes in the component that renders the element.
   runtime are fine.
 - Theme-only rules use `@variant dark` and `@variant light`, not `.dark` selectors.
 
+## Text direction
+
+Names, titles and comments can be right to left in any interface language. `truncate`,
+`line-clamp-*`, tooltips, `Input` and `Textarea` already follow the first letter of their text, so a
+call site is readable without a `dir`. Code and monospace text stay left to right.
+
+- Set `dir="ltr"` on a path, file name, command or branch that is not monospace, in a field (a
+  search over them too) or cut off on screen. Otherwise a right-to-left folder name moves the file
+  name in front of it.
+- Set `dir="auto"` on cut-off text that people or agents write. The default is only a fallback
+  there: on right-to-left text Safari draws its ellipsis over the first letters. A file name alone in
+  a narrow spot, such as a tab, also uses `auto`, or its first word is what gets cut. A wrapped
+  tooltip has no ellipsis and needs nothing, nor do `Input` and `Textarea`.
+
+Set `dir={textDirection(text)}` where the first letter is a poor guide or the default does not reach:
+
+- Thread, issue and pull request titles, which often open with an English term. `textDirection` goes
+  by most of the words.
+- A name inside a longer line, as in "project · machine". Wrap it in `<bdi>` so it cannot reorder
+  the text around it.
+- Prose that wraps without a clamp.
+
+A `dir` on the element or an ancestor below `<body>` turns the default off; `Input`, `Textarea` and
+`TooltipPopup` only look at their own. A field's own side padding flips with its text, so space
+reserved for an icon beside it uses `pl`/`pr`, not `ps`/`pe`.
+
 ## Composition
 
 The composer banners are the reference.
@@ -38,47 +64,6 @@ The composer banners are the reference.
 Build new UI the same way. Compose or extend a component instead of copying its markup and classes.
 When a call site repeats a treatment another one already uses, make it a variant or a slot on the
 shared component. A new composer banner or notice uses the `ComposerBanner` slots.
-
-## Building or porting UI
-
-Compose before you style. In order: a `components/ui` export with a `variant` and `size`; a
-feature slot set such as `SettingsSection`/`SettingsRow`, `ComposerBanner` or `ComposerControl`;
-only then your own markup. Check the result on `/design-system` and under two surface styles from
-the Appearance settings.
-
-- Text takes a role (`<Text variant tone>`, or `text-title` … `text-micro`). Status is
-  `StatusDot`, counts are `Badge`.
-- A look that belongs to one feature stays in that feature's component. Never add a feature's
-  variant to `components/ui` to pass lint; `t3code/no-new-ui-variants` names every new one.
-
-### Surfaces
-
-The surface styles repaint the `surface-*` utilities in [`index.css`](../../apps/web/src/index.css);
-they can't repaint `bg-card border rounded-lg`. `t3code/no-raw-surface` flags those ingredients.
-
-- A block is `surface-card rounded-card`; an opaque part inside a panel `surface-card-fill`; a
-  panel `surface-panel`; a raised control `surface-raised`; an inset field `surface-well`; a tinted
-  notice `surface-tint` or `Alert`; an overlay `surface-popover` or `surface-floating`.
-- Radius is a token: `rounded-card`, `rounded-row`, `rounded-item`, `rounded-control`,
-  `rounded-badge`, `rounded-kbd`, `rounded-pane`, or `rounded-full`.
-- Shadows come from the surface, or `shadow-dialog` and `shadow-composer`. A divider is `border-t`
-  or `border-b` with `border-divider`.
-
-### Theme tokens
-
-Token rules in `index.css` sit in three cascade layers after Tailwind's: `palette` (a theme's
-colors), `roles` (contrast tiers derived from them) and `material` (surface styles). A later layer
-wins on the same element whatever the specificity, so a surface style never needs `!important` to
-beat a theme. A theme's recipe goes in `palette`, a derived tier in `roles`, a style's recipe in
-`material`. Unlayered rules beat all three, so a component override stays unlayered, and so does
-theme CSS a user imports. A component token that a theme or style must still replace goes in
-`palette`, as in [`settingsShell.css`](../../apps/web/src/components/settings/settingsShell.css).
-
-Colored labels (`text-primary`, `text-destructive` and the status `text-*-foreground` colors) clamp
-their lightness in their `--text-color-*` keys, so fills and borders keep the theme's color: below
-`--text-ceiling` in light, above `--text-floor` in dark. Hand-written CSS that colors a label, such
-as a shadow root's, reads the `--text-color-*` key; `--color-*` is the unclamped fill color.
-A surface that lifts off the canvas raises the floor instead of re-declaring the colors.
 
 ## Handlers in large components
 
@@ -135,6 +120,8 @@ The code runs in one window and the nodes live in another, so:
   methods, so nodes that React or a library makes stay instances of the main window's `Element`, and
   `instanceof` checks keep working. Markup parsed from `innerHTML` and events do not: a key pressed
   in a pop-out is a `KeyboardEvent` of that window. Key routing uses `isElementOfAnyWindow()`.
+  A shadow root can lose its class too: Chromium may collect its JavaScript object and recreate it
+  as the pop-out's `ShadowRoot`. Check roots with `isShadowRootOfAnyWindow()`.
 - The globals `window` and `document` are the main window's. Code a pop-out can show reads sizes,
   selection, focus and listeners from `useOwnerWindow()` or from an element's `ownerDocument`.
   A shortcut scope a pop-out registers passes its window as `view`.
@@ -178,18 +165,3 @@ that calls no hook. Lint misses some bailouts, notably `try` with `finally` and
 compiles every file and fails on any skip. Async handlers rarely need `try`: an
 atom command settles into a result, so cleanup can follow the `await`. `useStableCallback` still
 marks handlers that leave a large component, as described above.
-
-## Lint ceilings
-
-`t3code/no-raw-type-classes`, `t3code/no-styled-raw-controls`, `t3code/no-raw-surface` and
-`t3code/no-new-ui-variants` freeze existing debt per file in
-[`lint-ceilings.json`](../../lint-ceilings.json). A file's count must equal its ceiling, and a
-`components/ui` file's variants must match its list, so headroom can't hide a new occurrence. After
-you remove occurrences, merge main, or cherry-pick, run `vp run lint:ceilings`: it lowers each
-entry to the file's count and deletes it at zero. It never raises an entry or adds a file or
-variant, so a file over its ceiling, or one missing from the table, has to be fixed. Don't edit the
-table by hand.
-
-`vp run check:changed` runs `vp run lint:ceilings --check`, which compares the table with the last
-pushed one (the parents of the commits no remote has) and fails on a raise or a new entry. CI's
-shallow checkout can't make that comparison, so there only review catches a raise.

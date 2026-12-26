@@ -1,7 +1,7 @@
 import { T, useGT, plural, part } from "gt-react";
 import { useState } from "react";
 import * as Option from "effect/Option";
-import type { SshDeviceHostConfig } from "@t3tools/contracts";
+import type { SshDeviceHostConfig } from "@t3tools/contracts/device";
 import { CheckIcon, ChevronDownIcon, MonitorIcon, XIcon } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -149,6 +149,7 @@ function DeviceHostEditorForm({
             <T>SSH target</T>
           </span>
           <Input
+            dir="ltr"
             required
             value={draft.target}
             disabled={busy}
@@ -172,6 +173,7 @@ function DeviceHostEditorForm({
                 <T>Identity file</T>
               </span>
               <Input
+                dir="ltr"
                 value={draft.identityFile ?? ""}
                 disabled={busy}
                 onChange={(event) => {
@@ -212,7 +214,7 @@ function DeviceHostEditorForm({
         <Collapsible
           open={checksOpen}
           onOpenChange={(open) => setExpandedChecks({ key: connectionKey, open })}
-          render={<div className="rounded-card border border-transparent surface-card-settings" />}
+          render={<div className="rounded-lg border border-border/60" />}
         >
           <div className="flex items-center justify-between gap-3 px-3 py-2.5">
             {targets.length === 1 ? (
@@ -240,7 +242,7 @@ function DeviceHostEditorForm({
             <Button
               type="button"
               size="sm"
-              variant="secondary"
+              variant="outline"
               disabled={busy || checking || !valid}
               onClick={() => {
                 if (Option.isSome(input)) void testConnection(input.value);
@@ -251,7 +253,7 @@ function DeviceHostEditorForm({
           </div>
           {results ? (
             <CollapsiblePanel
-              render={<ul className="border-t border-border divide-y divide-border" />}
+              render={<ul className="border-t border-border/60 divide-y divide-border/40" />}
             >
               {targets.map((target) => {
                 const result = results[target.environmentId];
@@ -259,7 +261,7 @@ function DeviceHostEditorForm({
                 return (
                   <li key={target.environmentId} className="px-3 py-2.5 text-xs">
                     <div className="flex items-center justify-between gap-3">
-                      <span className="truncate text-meta text-strong-foreground">
+                      <span dir="auto" className="truncate font-medium">
                         {target.label}
                       </span>
                       <span
@@ -307,7 +309,7 @@ function DeviceHostEditorForm({
           ) : null}
         </Collapsible>
         {removed ? (
-          <p className="text-meta text-destructive" role="alert">
+          <p className="text-xs text-destructive" role="alert">
             <T>This device host no longer exists.</T>
           </p>
         ) : null}

@@ -1,5 +1,5 @@
-import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
-import type { Project } from "./types";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestLinkedThreadsResult } from "@t3tools/contracts/pullRequest";
 
 import type { DraftId } from "./composerDraftStore";
 import {
@@ -20,7 +20,6 @@ export interface CommandPaletteOpenDetail {
   readonly draftId?: DraftId | null;
   readonly query?: string;
   readonly linkedThreads?: CommandPaletteLinkedThreads;
-  readonly onSelectProject?: (project: Project) => void;
 }
 
 export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void {
@@ -28,10 +27,7 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   // store, it would pop a stale palette once the app shell mounts.
   if (!isCommandPaletteMounted()) return;
   if (detail.open === "new-thread-in") {
-    dispatchCommandPalette({
-      _tag: "OpenNewThreadIn",
-      ...(detail.onSelectProject ? { onSelectProject: detail.onSelectProject } : {}),
-    });
+    dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
   } else if (detail.open === "add-project") {
     dispatchCommandPalette({
       _tag: "OpenAddProject",
@@ -48,12 +44,13 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   }
 }
 
-/** True while the palette popup is open. */
+/**
+ * True while the palette popup is on screen, including its closing animation. The palette opens
+ * in the main window only, so it never covers `view` when that is a thread pop-out.
+ */
 export function isCommandPaletteOpen(view?: Window): boolean {
-  // A palette playing its close animation is closed: shortcuts work again.
   return (
     (view === undefined || view === window) &&
-    isCommandPalettePopupMounted() &&
-    useCommandPaletteStore.getState().open
+    (useCommandPaletteStore.getState().open || isCommandPalettePopupMounted())
   );
 }

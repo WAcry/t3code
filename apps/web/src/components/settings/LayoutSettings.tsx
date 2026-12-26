@@ -14,7 +14,7 @@ import {
   type LayoutWhenNoRoom,
   type LayoutSettings as LayoutSettingsValue,
   type LayoutTemplate,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import {
   ArrowRightToLineIcon,
@@ -287,15 +287,15 @@ function YourLayoutHeader({
       className="flex min-h-7 items-center justify-between gap-4 outline-none"
     >
       <div className="flex min-w-0 items-center gap-2">
-        <h2 className="text-title text-dim-foreground">{title}</h2>
+        <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
       </div>
       {/* Ghost buttons hang by their 8px inline inset so the last label ends on the card edge. */}
       <div className="-me-2 flex shrink-0 items-center gap-1">
-        <Button size="standard" variant="ghost-muted" disabled={!canUndo} onClick={onUndo}>
+        <Button size="compact" variant="ghost-muted" disabled={!canUndo} onClick={onUndo}>
           <Undo2Icon aria-hidden />
           <T>Undo</T>
         </Button>
-        <Button size="standard" variant="ghost-muted" disabled={!canReset} onClick={onReset}>
+        <Button size="compact" variant="ghost-muted" disabled={!canReset} onClick={onReset}>
           <RotateCcwIcon aria-hidden />
           <T>Reset</T>
         </Button>
@@ -367,7 +367,7 @@ function PlacementRow<Value extends string>({
             if (option) onChange(option.value);
           }}
         >
-          <SelectTrigger variant="well" size="compact" aria-label={title}>
+          <SelectTrigger size="compact" aria-label={title}>
             <SelectValue>
               {(current: Value) => {
                 const option = byValue.get(current);

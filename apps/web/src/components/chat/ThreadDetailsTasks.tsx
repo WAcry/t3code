@@ -1,8 +1,9 @@
-import type { OrchestrationV2PlanStep } from "@t3tools/contracts";
+import type { OrchestrationV2PlanStep } from "@t3tools/contracts/orchestrationV2";
 import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
+import { textDirection } from "~/textDirection";
 import { cn } from "../../lib/utils";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { type TaskListPlan } from "../../session-logic";
@@ -33,7 +34,7 @@ export function ThreadDetailsTasks({
   const count = (
     <span
       className={cn(
-        "text-caption tabular-nums",
+        "text-2xs font-medium tabular-nums",
         done === plan.steps.length ? "text-success-foreground" : "text-muted-foreground",
       )}
     >
@@ -42,12 +43,23 @@ export function ThreadDetailsTasks({
   );
 
   if (compact) {
+    const label = current?.text ?? gt`All done`;
     return (
-      <ThreadDetailsSection title={gt`Tasks`} summary={count}>
-        <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-meta">
-          <span className="min-w-0 flex-1 truncate text-foreground/80">
-            {current?.text ?? gt`All done`}
+      <ThreadDetailsSection
+        headingId="thread-details-tasks-heading"
+        title={gt`Tasks`}
+        showHeading={false}
+        data-thread-details-compact-rows
+      >
+        <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-xs">
+          <span className="shrink-0 text-muted-foreground">{gt`Tasks`}</span>
+          <span
+            className="min-w-0 flex-1 truncate text-left text-foreground/80"
+            dir={textDirection(label)}
+          >
+            {label}
           </span>
+          {count}
         </div>
       </ThreadDetailsSection>
     );
@@ -55,8 +67,9 @@ export function ThreadDetailsTasks({
 
   return (
     <ThreadDetailsSection
+      headingId="thread-details-tasks-heading"
       title={gt`Tasks`}
-      action={
+      actions={
         <Button
           variant="ghost-muted"
           size="micro"
@@ -78,7 +91,7 @@ export function ThreadDetailsTasks({
     >
       <ul
         data-thread-details-task-list
-        className="flex max-h-48 flex-col overflow-y-auto text-meta"
+        className="relative flex max-h-48 flex-col overflow-y-auto text-xs"
       >
         {!expanded && !current ? (
           <li className="px-2.5 py-1 text-muted-foreground/60">{gt`All done`}</li>
@@ -118,7 +131,7 @@ export function ThreadDetailsTasks({
               {step.text}
             </span>
             {step.durationMs !== undefined ? (
-              <span className="shrink-0 text-micro text-muted-foreground/50 tabular-nums">
+              <span className="shrink-0 text-3xs/4 text-muted-foreground/50 tabular-nums">
                 {formatDuration(step.durationMs, m)}
               </span>
             ) : null}

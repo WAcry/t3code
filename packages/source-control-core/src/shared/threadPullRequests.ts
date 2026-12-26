@@ -1,9 +1,9 @@
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type {
-  OrchestrationV2AppThread,
   ThreadLinkedPullRequest,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadPullRequest";
 import { canonicalRepositoryPath } from "@t3tools/shared/git";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -122,8 +122,10 @@ export function makeThreadPullRequests(
   ): ThreadPullRequestKey {
     const parsed = parse(linked.url);
     if (parsed !== null && parsed.number === linked.number) {
+      // A host whose pages live on another hostname, like Cursor Origin, names the repository's.
       if (
         parsed.authority !== undefined ||
+        parsed.host !== new URL(linked.url).hostname.toLowerCase() ||
         registry.findByRepositoryKey(`${parsed.host}/${parsed.repository}`) !== undefined
       ) {
         return normalizeThreadPullRequestKey(parsed);
@@ -297,11 +299,19 @@ export function makeThreadPullRequests(
       const key = normalizedKeyOf(link);
       return `${key.host}/${key.repository}:${branch}`;
     };
-    const byHead = new Map<string, ThreadPullRequestLink | null>();
+    const headCandidates = new Map<string, Array<ThreadPullRequestLink>>();
     for (const link of remaining) {
       if (link.snapshot === null) continue;
       const key = branchKey(link, link.snapshot.headBranch);
-      byHead.set(key, byHead.has(key) ? null : link);
+      const candidates = headCandidates.get(key) ?? [];
+      candidates.push(link);
+      headCandidates.set(key, candidates);
+    }
+    // A reopened branch keeps its closed or merged PRs; its single open PR is the parent.
+    const byHead = new Map<string, ThreadPullRequestLink | null>();
+    for (const [key, candidates] of headCandidates) {
+      const pick = candidates.length === 1 ? candidates : candidates.filter(isOpen);
+      byHead.set(key, pick.length === 1 ? pick[0]! : null);
     }
     const parentOf = (link: ThreadPullRequestLink) => {
       if (link.snapshot === null) return undefined;
@@ -485,10 +495,9 @@ const listLinesByChains = new WeakMap<
 
 export function pullRequestListLines(
   chains: ReadonlyArray<ThreadPullRequestChain>,
-  limit = Infinity,
 ): ReadonlyArray<PullRequestListLine> {
   const cached = listLinesByChains.get(chains);
-  if (cached !== undefined) return limit >= cached.length ? cached : cached.slice(0, limit);
+  if (cached !== undefined) return cached;
   const ordered = chains
     .map((chain, index) => ({
       chain,
@@ -496,23 +505,18 @@ export function pullRequestListLines(
       updatedAt: maxTimestamp(chain.layers, latestUpdatedAt),
     }))
     .sort((left, right) => right.updatedAt - left.updatedAt || left.index - right.index);
-  const lines: PullRequestListLine[] = [];
-  for (const { chain } of ordered) {
-    if (lines.length >= limit) break;
+  const lines = ordered.flatMap(({ chain }) => {
     const chainKey = chainKeyOf(chain);
-    for (let index = 0; index < chain.layers.length && lines.length < limit; index += 1) {
-      lines.push({
-        link: chain.layers[index]!,
-        depth: chain.depths[index]!,
-        chainKey,
-        stack:
-          index === 0 && chain.layers.length > 1
-            ? { kind: chain.kind, size: chain.layers.length }
-            : null,
-      });
-    }
-  }
-  // Only the full list is cached; a limited preview is a prefix of it.
-  if (limit === Infinity) listLinesByChains.set(chains, lines);
+    return chain.layers.map((link, index) => ({
+      link,
+      depth: chain.depths[index]!,
+      chainKey,
+      stack:
+        index === 0 && chain.layers.length > 1
+          ? { kind: chain.kind, size: chain.layers.length }
+          : null,
+    }));
+  });
+  listLinesByChains.set(chains, lines);
   return lines;
 }

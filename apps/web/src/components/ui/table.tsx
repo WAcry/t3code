@@ -2,12 +2,23 @@ import * as React from "react";
 
 import { cn } from "~/lib/utils";
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({
+  className,
+  layout = "auto",
+  ...props
+}: React.ComponentProps<"table"> & {
+  /** "fixed" sizes columns by `colgroup`, and scrolls below the parent's `--table-min-width`. */
+  layout?: "auto" | "fixed";
+}) {
   return (
     <div data-slot="table-container" className="relative w-full overflow-x-auto">
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-meta", className)}
+        className={cn(
+          "w-full caption-bottom text-xs",
+          layout === "fixed" && "min-w-(--table-min-width) table-fixed",
+          className,
+        )}
         {...props}
       />
     </div>
@@ -33,7 +44,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:surface-ghost-hover has-aria-expanded:surface-selected-soft data-[state=selected]:surface-selected-soft",
+        "border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
         className,
       )}
       {...props}
@@ -46,7 +57,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-2 text-left align-middle text-meta whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
+        "h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
         className,
       )}
       {...props}

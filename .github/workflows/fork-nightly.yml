@@ -157,7 +157,11 @@ jobs:
         run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
 
       - name: Test workspace panes
-        run: vp run --filter @t3tools/web test src/layout/
+        run: |
+          vp run --filter @t3tools/web test \
+            src/layout/ src/motion/ \
+            src/components/chat/DraftHeroHeadline.browser.test.tsx \
+            src/lib/workspaceFocus.browser.test.ts
 
       - name: Test agent tools, context handoffs, and reading referenced threads
         run: |
@@ -394,7 +398,7 @@ jobs:
               main_source="- [Upstream main](https://github.com/pingdotgg/t3code/commit/$UPSTREAM_MAIN_COMMIT)."$'\n'
             fi
             cat > release-notes.md <<EOF
-          **This is a personal build of T3 Code (Nightly).** It includes the [workspace panes redesign](https://github.com/pingdotgg/t3code/pull/28845).
+          **This is a personal build of T3 Code (Nightly).** It brings [workspace panes](https://github.com/pingdotgg/t3code/pull/28845) to the current nightly interface.
 
           - [Upstream nightly $UPSTREAM_TAG](https://github.com/pingdotgg/t3code/releases/tag/$UPSTREAM_TAG) at \`$UPSTREAM_COMMIT\`.
           ${main_source}- [Workspace panes source](https://github.com/pingdotgg/t3code/commit/$PR_COMMIT).

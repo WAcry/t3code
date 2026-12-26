@@ -1,9 +1,5 @@
 import { changeRequestReferenceAutolinker } from "@t3tools/client-runtime/pull-request-references";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import {
-  chatMarkdownImageSource,
-  type ChatMarkdownImageProperties,
-} from "@t3tools/shared/markdownHast";
 import type { Nodes } from "hast";
 
 import {
@@ -17,6 +13,7 @@ import {
   wordsHast,
   type MarkdownExtensions,
 } from "~/markdown/wordsHast";
+import { scriptNumber } from "@t3tools/shared/scriptNumber";
 
 type FootnoteMode = NonNullable<MarkdownExtensions["footnotes"]>;
 
@@ -33,16 +30,37 @@ const FOOTNOTE_PREFIX_MAX_ADDED_LENGTH = 256 * 1024;
  */
 export function splitPullRequestBody(body: string): ReadonlyArray<PullRequestBodySegment> {
   const segments = splitBody(body, markdownReferenceDefinitions);
-  if (segments.length < 2 || !body.includes("[^")) return segments;
+  if ((segments.length < 2 && segments[0]?.kind !== "table") || !body.includes("[^"))
+    return segments;
   const labels = markdownFootnoteLabels(body);
   if (labels.length === 0) return segments;
   const stubs = labels.map((label) => `[^${label}]: .`).join("\n");
   const definitions = markdownReferenceDefinitions(body);
   const leading = definitions.length > 0 ? definitions.join("\n").length + 2 : 0;
-  // GitHub reads a cell's text as Markdown only after a blank line; before one it is raw HTML.
-  const readAsMarkdown = (cell: BodySegment) =>
-    cell.kind !== "markdown" ||
-    /\n[ \t]*\r?\n[ \t]*$/u.test(body.slice(0, cell.sourceOffset + leading));
+  let tableStarts: number[] | undefined;
+  const probeLabel = [labels[0]!];
+  const lineIsMarkdown = new Map<number, boolean>();
+  // A cell's text is raw HTML until a blank line ends the table's HTML block, even across lifted
+  // media, so a citation where the segment starts, read from the table's start, tells which.
+  const readAsMarkdown = (cell: BodySegment) => {
+    if (cell.kind !== "markdown" || !cell.text.includes("[^")) return true;
+    const start = cell.sourceOffset + leading;
+    const lineStart = Math.max(
+      body.lastIndexOf("\n", start - 1),
+      body.lastIndexOf("\r", start - 1),
+    );
+    const cached = lineIsMarkdown.get(lineStart);
+    if (cached !== undefined) return cached;
+    tableStarts ??= [...body.matchAll(/<table\b/giu)].map((match) => match.index);
+    const table = body.slice(
+      tableStarts.findLast((at) => at < start),
+      start,
+    );
+    const count = (text: string) => markdownFootnoteCitations(text, probeLabel).length;
+    const isMarkdown = count(`${table}[^${labels[0]}]`) > count(table);
+    lineIsMarkdown.set(lineStart, isMarkdown);
+    return isMarkdown;
+  };
   const inReadingOrder = (segment: BodySegment): ReadonlyArray<BodySegment> =>
     segment.kind === "table"
       ? segment.rows
@@ -138,10 +156,11 @@ export function pullRequestMarkdownExtensions(
   if (extensions === undefined) {
     extensions = {
       changeRequest: {
-        repositoryUrl,
+        provider: changeRequest.provider,
+        url: changeRequest.url,
         autolinks: changeRequestReferenceAutolinker(changeRequest),
       },
-      githubEmoji: changeRequest.provider === "github",
+      githubEmoji: sourceControlClients.get(changeRequest.provider).githubEmoji ?? false,
     };
     markdownExtensions.set(key, extensions);
   }
@@ -155,7 +174,7 @@ const PREVIEW_MARKDOWN = {
   insights: false,
   extensions: NO_EXTENSIONS,
 };
-const GITHUB_PREVIEW_MARKDOWN = {
+const EMOJI_PREVIEW_MARKDOWN = {
   ...PREVIEW_MARKDOWN,
   extensions: { githubEmoji: true },
 };
@@ -194,6 +213,10 @@ function commentPreviewText(node: Nodes): string {
     // An inline image separates the words around it.
     return typeof node.properties.alt === "string" ? ` ${node.properties.alt} ` : " ";
   }
+  // A task list item keeps whether it is done, as the expanded comment shows.
+  if (node.type === "element" && node.tagName === "input" && node.properties.type === "checkbox") {
+    return node.properties.checked ? "[x]" : "[ ]";
+  }
   if (!("children" in node)) return "";
   // Footnote markers and the footnote list are not part of the comment's prose.
   if (
@@ -202,64 +225,17 @@ function commentPreviewText(node: Nodes): string {
   )
     return "";
   const text = node.children.map(commentPreviewText).join("");
+  // Like copied text: 10<sup>6</sup> is not 106, and a linked footnote inside stays as it is.
+  if (node.type === "element" && node.children.every((child) => child.type === "text")) {
+    const scripted = scriptNumber(node.tagName, text);
+    if (scripted !== null) return scripted;
+  }
   return node.type === "element" && PREVIEW_BLOCK_TAGS.has(node.tagName) ? ` ${text} ` : text;
 }
 
 export function pullRequestCommentPreview(body: string, provider: string): string {
-  const options = provider === "github" ? GITHUB_PREVIEW_MARKDOWN : PREVIEW_MARKDOWN;
+  const options = sourceControlClients.get(provider).githubEmoji
+    ? EMOJI_PREVIEW_MARKDOWN
+    : PREVIEW_MARKDOWN;
   return commentPreviewText(wordsHast(body, options)).replace(/\s+/gu, " ").trim();
-}
-
-/** Every image source in the markdown, with each theme variant. */
-function markdownImageSources(markdown: string): Array<string> {
-  const sources: Array<string> = [];
-  const visit = (node: Nodes) => {
-    if (node.type === "element" && node.tagName === "img") {
-      const properties = node.properties as ChatMarkdownImageProperties;
-      const fallback = chatMarkdownImageSource(properties);
-      if (fallback) sources.push(fallback.classifiedSrc);
-      for (const [theme, variant] of [
-        ["dark", properties.dataDarkSrc],
-        ["light", properties.dataLightSrc],
-      ] as const) {
-        if (typeof variant !== "string") continue;
-        const source = chatMarkdownImageSource(properties, theme);
-        if (source) sources.push(source.classifiedSrc);
-      }
-    }
-    if ("children" in node) node.children.forEach(visit);
-  };
-  visit(wordsHast(markdown, PREVIEW_MARKDOWN));
-  return sources;
-}
-
-// Markdown shows an image only from `![` or a raw `<img>` (or `<image>`, which HTML reads as one),
-// so text without either skips the parse, which costs a whole chat markdown pass.
-const MAY_HOLD_IMAGE = /!\[|<im/iu;
-
-export function pullRequestAttachments(body: string) {
-  const attachments: Array<{ url: string; media: "image" | "video"; caption: string }> = [];
-  const seen = new Set<string>();
-  const add = (url: string, media: "image" | "video", caption: string) => {
-    if (seen.has(url) || !/^https?:\/\//iu.test(url)) return;
-    seen.add(url);
-    attachments.push({
-      url,
-      media,
-      caption: caption || `${media === "image" ? "Image" : "Video"} ${attachments.length + 1}`,
-    });
-  };
-  const collect = (segments: ReturnType<typeof splitPullRequestBody>) => {
-    for (const segment of segments) {
-      if (segment.kind === "attachment") {
-        if (segment.media !== "unknown") add(segment.url, segment.media, "");
-      } else if (segment.kind === "table") {
-        for (const cell of segment.rows.flat()) collect(cell.segments);
-      } else if (MAY_HOLD_IMAGE.test(segment.text)) {
-        for (const url of markdownImageSources(segment.text)) add(url, "image", "");
-      }
-    }
-  };
-  collect(splitPullRequestBody(body));
-  return attachments;
 }

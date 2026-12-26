@@ -5,15 +5,17 @@ import {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
-import type { PreviewSessionSnapshot, ScopedThreadRef } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { previewTabServerRun } from "@t3tools/shared/preview";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";
 import { holdLayoutSurfacePlacement } from "~/layout/surfaceSync";
 import {
   isBrowserTabSurface,
   selectThreadRightPanelState,
+  startPanelOpen,
   useRightPanelStore,
 } from "~/rightPanelStore";
 
@@ -26,6 +28,7 @@ export async function addBrowserSurface<E>(input: {
   readonly duplicateFrom?: PreviewSessionSnapshot;
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   const source = input.duplicateFrom;
+  const openPanel = startPanelOpen();
   const place = holdLayoutSurfacePlacement(input.threadRef);
   const result = await openPreviewSession({
     openPreview: input.openPreview,
@@ -43,7 +46,9 @@ export async function addBrowserSurface<E>(input: {
         }),
   });
   return mapAtomCommandResult(result, (snapshot) => {
-    place(() => useRightPanelStore.getState().openBrowser(input.threadRef, snapshot.tabId));
+    openPanel(() =>
+      place(() => useRightPanelStore.getState().openBrowser(input.threadRef, snapshot.tabId)),
+    );
     if (source) {
       const panels = useRightPanelStore.getState();
       const { surfaces } = selectThreadRightPanelState(panels.byThreadKey, input.threadRef);

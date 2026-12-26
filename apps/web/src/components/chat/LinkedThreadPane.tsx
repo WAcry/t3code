@@ -1,5 +1,5 @@
 import { isLinkedThreadWorking, linkedThreadFailure } from "@t3tools/client-runtime/linked-thread";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { EyeIcon, PlugIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
@@ -7,7 +7,7 @@ import { SubagentPaneHeader } from "./SideThreadPane";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type LinkedThreadSurface, linkedThreadTitle } from "../../linkedThreadSurface";
-import { useEnvironment } from "../../state/environments";
+import { useEnvironmentLabel } from "../../state/environments";
 import {
   linkedThreadItemSource,
   useConnectLinkedEnvironment,
@@ -51,13 +51,14 @@ function LinkedThreadComposer(props: {
             <ReadOnlyComposerBar actions={props.action}>
               <ReadOnlyComposerLead>
                 <EyeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 truncate text-label text-foreground">
+                <span className="min-w-0 truncate font-medium text-foreground">
                   <T>Read-only</T>
                 </span>
               </ReadOnlyComposerLead>
               <ReadOnlyComposerStatus role="status">
-                {gt`On ${{ label }} via ${{ via }}`}
-                {props.working ? <span className="ms-2">{gt`Working`}</span> : null}
+                {props.working
+                  ? gt`On ${{ label }} via ${{ via }} · Working`
+                  : gt`On ${{ label }} via ${{ via }}`}
               </ReadOnlyComposerStatus>
             </ReadOnlyComposerBar>
           </div>
@@ -93,7 +94,7 @@ export function LinkedThread(props: {
   const { surface, panelRef } = props;
   const gt = useGT();
   const m = useMessages();
-  const via = useEnvironment(surface.viaEnvironmentId)?.label ?? gt`this environment`;
+  const via = useEnvironmentLabel(surface.viaEnvironmentId) ?? gt`this environment`;
   const { view, error, retry } = useLinkedThreadView(panelRef, surface, props.visible);
   const [turnItemSource] = useState(() => linkedThreadItemSource(surface));
   const label = surface.label;
@@ -144,7 +145,7 @@ export function LinkedThread(props: {
               actions: (
                 <Button
                   size="xs"
-                  variant="ghost-muted"
+                  variant="ghost"
                   onClick={() => connection.addWithCode(connectState.prefill)}
                 >
                   <T>Enter code</T>
@@ -153,7 +154,7 @@ export function LinkedThread(props: {
             }
           : null;
   const connectAction = (
-    <Button size="sm" variant="secondary" disabled={connecting} onClick={() => void connect()}>
+    <Button size="sm" variant="outline" disabled={connecting} onClick={() => void connect()}>
       <PlugIcon aria-hidden />
       <span className="@max-[320px]/composer-surface:sr-only">
         <T>Connect to interact</T>
@@ -163,14 +164,14 @@ export function LinkedThread(props: {
   const failure = error === null ? null : linkedThreadFailure(error, { via, label }, m);
   const retryAction = failure?.retryable ? (
     <AlertAction>
-      <Button size="sm" variant="secondary" onClick={retry}>
+      <Button size="sm" variant="outline" onClick={retry}>
         <T>Try again</T>
       </Button>
     </AlertAction>
   ) : null;
   // A file or visual lives on the linked environment, which this client has no way to ask.
   const renderHtmlRender = useStableCallback(() => (
-    <p className="chat-content-lane text-meta text-muted-foreground">
+    <p className="chat-content-lane text-xs text-muted-foreground">
       {gt`Open this thread on ${{ label }} to see this visual.`}
     </p>
   ));
@@ -201,7 +202,7 @@ export function LinkedThread(props: {
           <div className="chat-composer-lane min-h-0 flex-1 overflow-y-auto py-3">
             <div className="chat-content-lane">
               {failure === null ? (
-                <div className="flex items-center gap-2 text-body text-muted-foreground">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner size="sm" />
                   <T>
                     Reading from <Var>{label}</Var>…
@@ -286,7 +287,7 @@ export function LinkedThreadPane(props: {
             onOpenInMainView={props.onOpenInMainView}
             onClose={props.onClose}
             trailing={
-              <span className="shrink-0 text-meta text-muted-foreground">
+              <span className="shrink-0 text-2xs text-muted-foreground">
                 <T>
                   on <Var>{props.surface.label}</Var>
                 </T>
