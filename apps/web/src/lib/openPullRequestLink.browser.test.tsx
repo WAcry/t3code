@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";
 
@@ -41,7 +41,14 @@ import { __setClientSettingsForTests } from "../hooks/useSettings";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useDiffPanelStore } from "../diffPanelStore";
-import { useOpenChangeRequestLink } from "./openPullRequestLink";
+import { ThreadPullRequestBadgeControl } from "../components/ThreadStatusIndicators";
+import { InlineButton } from "../components/ui/button";
+import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
+import { useLayoutSurfaceSync } from "../layout/surfaceSync";
+import { useLayoutStore } from "../layout/layoutStore";
+import { createLayoutState, findLayoutSurfaceTabs } from "../layout/layoutModel";
+import { isLayoutDragActive } from "../layout/layoutDrag";
+import { beginPullRequestBadgeDrag, useOpenChangeRequestLink } from "./openPullRequestLink";
 
 const environmentId = EnvironmentId.make("local");
 const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread"));
@@ -138,3 +145,80 @@ it("opens a thread's pull request beside it when its project is a folder with no
   });
   expect(state.openLink).not.toHaveBeenCalled();
 });
+
+function SurfaceSync() {
+  useLayoutSurfaceSync();
+  return null;
+}
+
+it.each(["link", "button"] as const)(
+  "keeps PR badge %s clicks separate from panel drags",
+  async (role) => {
+    setup();
+    const originalLayout = useLayoutStore.getState().layout;
+    onTestFinished(() => {
+      useLayoutStore.setState({ layout: originalLayout });
+    });
+    useLayoutStore.setState({ layout: createLayoutState() });
+    useLayoutStore.getState().openTab({ kind: "chat", target: { kind: "server", threadRef } });
+    const openList = vi.fn();
+    const openPr = vi.fn((event: React.MouseEvent<HTMLElement>) => event.preventDefault());
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SharedTooltipProvider>
+          <SurfaceSync />
+          <div
+            data-layout-strip=""
+            style={{ position: "fixed", top: 0, left: 0, width: 300, height: 200 }}
+          >
+            <ThreadPullRequestBadgeControl
+              render={<InlineButton />}
+              badge={role === "link" ? null : { kind: "stack", layers: 2, state: "open" }}
+              environmentId={environmentId}
+              projectId={null}
+              pullRequests={[]}
+              number={86}
+              url={pullRequestUrl}
+              status={null}
+              onOpenList={openList}
+              onOpenPullRequest={openPr}
+              onPressPullRequest={(event, url) => beginPullRequestBadgeDrag(event, threadRef, url)}
+            />
+          </div>
+        </SharedTooltipProvider>
+      </AppAtomRegistryProvider>,
+    );
+    const badge = screen.getByRole(role).element() as HTMLElement;
+    const pointer = (type: string, clientX: number) =>
+      badge.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: 1, clientX, clientY: 20 }),
+      );
+    const open = role === "link" ? openPr : openList;
+    pointer("pointerdown", 5);
+    pointer("pointermove", 6);
+    expect(isLayoutDragActive()).toBe(false);
+    pointer("pointerup", 6);
+    badge.click();
+    expect(open).toHaveBeenCalledTimes(1);
+
+    pointer("pointerdown", 5);
+    pointer("pointermove", 295);
+    expect(isLayoutDragActive()).toBe(true);
+    pointer("pointerup", 295);
+    badge.click();
+    expect(isLayoutDragActive()).toBe(false);
+    expect(open).toHaveBeenCalledTimes(1);
+    const layout = useLayoutStore.getState().layout;
+    expect(layout.workspaces[0]?.columns).toHaveLength(2);
+    expect(findLayoutSurfaceTabs(layout, threadRef)[0]?.column.id).toBe(
+      layout.workspaces[0]?.columns[1]?.id,
+    );
+    expect(
+      useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)]?.surfaces,
+    ).toMatchObject([
+      role === "link"
+        ? { kind: "pull-request", projectId: "project", number: 86 }
+        : { kind: "pull-requests" },
+    ]);
+  },
+);

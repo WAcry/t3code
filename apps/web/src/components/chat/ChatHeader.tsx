@@ -15,7 +15,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, GitForkIcon, SquarePenIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -31,7 +31,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects } from "../../state/entities";
+import { useProjects, useQuietThreadShell } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
@@ -52,6 +52,36 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { beginLayoutTabDrag } from "../../layout/layoutDrag";
+import {
+  PANE_GHOST_TAB_TITLE_CLASS,
+  PANE_TAB_CLASS,
+  PANE_TAB_TITLE_CLASS,
+  PaneNotch,
+  PaneTabButton,
+} from "../PaneNotch";
+import { useLayoutPane } from "../../layout/layoutPaneContext";
+import { handlePaneTabClick, useIsLayoutTabSelected } from "../../layout/paneTabSelection";
+import {
+  LAYOUT_TAB_ICON_CLASS,
+  LAYOUT_TAB_SLOT_CLASS,
+  LayoutPaneTab,
+  LayoutNewTabButton,
+  LayoutPaneTabStrip,
+  LayoutTabCloseButton,
+  ParentThreadLinkLabel,
+  buildLayoutTabMenuItems,
+  closeLayoutTabOnMiddleClick,
+  ghostTabTooltip,
+  finishLayoutTabRename,
+  isLayoutTabMenuId,
+  runLayoutTabMenuAction,
+  useLayoutPaneSiblingTabs,
+  useLayoutTabGhostOf,
+  useLayoutTabGhostShown,
+  useLayoutTabRenameRequested,
+} from "../../layout/PaneTabs";
+import { useLayoutStore } from "../../layout/layoutStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -70,6 +100,7 @@ interface ChatHeaderProps {
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
   rightPanelOpen: boolean;
+  trailingInset?: number | null;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
@@ -99,6 +130,7 @@ export const ChatHeader = memo(function ChatHeader({
   originThreadEnvironmentId,
   originThreadId,
   rightPanelOpen,
+  trailingInset,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
@@ -129,7 +161,25 @@ export const ChatHeader = memo(function ChatHeader({
   const canShareOriginWithGuest = useAtomValue(
     canShareWithGuestAtom(originThreadEnvironmentId ?? activeThreadEnvironmentId),
   );
+  const { tabId: layoutTabId, paneId: layoutPaneId } = useLayoutPane();
+  const layoutTabSelected = useIsLayoutTabSelected(layoutPaneId, layoutTabId);
+  // Drag the tab out of its notch to split.
+  const handleTabPointerDown = (event: React.PointerEvent) => {
+    if (layoutTabId !== null) beginLayoutTabDrag(event, layoutTabId);
+  };
+  const siblingTabs = useLayoutPaneSiblingTabs();
+  const ghostShown = useLayoutTabGhostShown(layoutTabId);
+  const ghostOf = useLayoutTabGhostOf(ghostShown ? layoutTabId : null);
+  const ghostParent = useQuietThreadShell(ghostOf);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const layoutMenuItems = () =>
+    layoutTabId === null
+      ? []
+      : buildLayoutTabMenuItems(useLayoutStore.getState().layout, layoutTabId, keybindings, m);
+  const runLayoutMenuAction = (id: string) => {
+    if (layoutTabId !== null && isLayoutTabMenuId(id)) runLayoutTabMenuAction(id, layoutTabId);
+  };
+
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -145,6 +195,14 @@ export const ChatHeader = memo(function ChatHeader({
       !canOperateThread)
   ) {
     setRenaming(null);
+  }
+  const renameRequested = useLayoutTabRenameRequested(layoutTabId);
+  if (renaming === null && renameRequested && canOperateThread && isServerThread) {
+    setRenaming({
+      environmentId: activeThreadEnvironmentId,
+      threadId: activeThreadId,
+      title: activeThreadTitle,
+    });
   }
   const renamingTitle =
     canOperateThread &&
@@ -193,6 +251,10 @@ export const ChatHeader = memo(function ChatHeader({
     interfaceFont,
     isRenamingTitle,
   ]);
+  const stopRenaming = () => {
+    setRenaming(null);
+    finishLayoutTabRename(layoutTabId);
+  };
   const renameCommittedRef = useRef(false);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
@@ -209,11 +271,11 @@ export const ChatHeader = memo(function ChatHeader({
     });
   };
   const closeRename = () => {
-    flushSync(() => setRenaming(null));
+    flushSync(stopRenaming);
     titleButtonRef.current?.focus({ preventScroll: true });
   };
   const commitRename = (title: string) => {
-    setRenaming(null);
+    stopRenaming();
     if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
     const resolution = resolveRenameCommit({
       title,
@@ -243,6 +305,8 @@ export const ChatHeader = memo(function ChatHeader({
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
     onFind: onFindInThread,
+    leadingItems: layoutMenuItems,
+    onLeadingAction: runLayoutMenuAction,
     canShareWithGuest,
     shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command),
   });
@@ -268,27 +332,51 @@ export const ChatHeader = memo(function ChatHeader({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if ((event.target as HTMLElement).closest("[data-thread-title-chevron]") !== null) return;
     closeMenu();
+    // A ghost tab is kept first; the next double-click renames.
+    if (ghostShown && layoutTabId !== null) {
+      useLayoutStore.getState().keepTab(layoutTabId);
+      return;
+    }
     startRename();
   };
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
-    if (!isServerThread && onOpenProjectSettings === undefined) return;
-    event.preventDefault();
     if (!isServerThread) {
+      const layoutItems = layoutMenuItems();
+      if (onOpenProjectSettings === undefined && layoutItems.length === 0) return;
+      event.preventDefault();
       const api = readLocalApi();
       if (!api) return;
       void api.contextMenu
-        .show(
-          [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
+        .show<string>(
+          [
+            ...layoutItems,
+            ...(onOpenProjectSettings
+              ? [
+                  {
+                    id: "project-settings",
+                    label: gt`Project settings`,
+                    icon: "settings",
+                    separatorBefore: layoutItems.length > 0,
+                  },
+                ]
+              : []),
+          ],
           { x: event.clientX, y: event.clientY },
           contextMenuSourceOf(event),
         )
         .then((action) => {
           if (action === "project-settings") onOpenProjectSettings?.();
+          else if (action !== null) runLayoutMenuAction(action);
         });
       return;
     }
+    event.preventDefault();
     openMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+  };
+  const handleTabAuxClick = (event: ReactMouseEvent) => {
+    if (layoutTabId === null) return;
+    closeLayoutTabOnMiddleClick(event, layoutTabId);
   };
   const handleRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -318,6 +406,227 @@ export const ChatHeader = memo(function ChatHeader({
       />
     </>
   ) : null;
+  const projectAction =
+    onNewThreadInProject === undefined ? (
+      <SharedTooltipTrigger
+        render={
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
+        }
+        label={activeProjectName}
+      >
+        {projectLabel}
+      </SharedTooltipTrigger>
+    ) : (
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt`New thread in ${{ project: activeProjectName }}`}
+            onClick={onNewThreadInProject}
+            className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            data-abandons-rename
+          />
+        }
+        label={
+          <>
+            <T>
+              New thread in <Var>{activeProjectName}</Var>
+            </T>
+          </>
+        }
+      >
+        {projectLabel}
+      </SharedTooltipTrigger>
+    );
+  const originBadge =
+    renamingTitle === null && activeThreadLinkOrigin ? (
+      <SharedTooltipTrigger
+        render={<Badge variant="info" size="sm" />}
+        label={
+          <>
+            <T>
+              Started by an agent on <Var>{activeThreadLinkOrigin}</Var> through a linked
+              environment.
+            </T>
+          </>
+        }
+      >
+        <T>
+          From <Var>{activeThreadLinkOrigin}</Var>
+        </T>
+      </SharedTooltipTrigger>
+    ) : null;
+  if (layoutTabId !== null) {
+    const showProject =
+      activeProject && siblingTabs.before.length === 0 && siblingTabs.after.length === 0;
+    const tabIcon =
+      ghostOf || originTitle !== null ? (
+        <GitForkIcon aria-hidden className="size-3.5 shrink-0" />
+      ) : isServerThread ? (
+        activeProject && !showProject ? (
+          <ProjectFavicon
+            project={activeProject}
+            fallbackProjects={iconFallbacks}
+            className="size-3.5"
+          />
+        ) : null
+      ) : (
+        <SquarePenIcon aria-hidden className="size-3.5 shrink-0 text-foreground" />
+      );
+    const plainTooltip = activeProjectName
+      ? `${activeProjectName} / ${activeThreadTitle}`
+      : activeThreadTitle;
+    const tabTooltip = ghostShown
+      ? ghostTabTooltip(ghostOf ? activeThreadTitle : plainTooltip, ghostParent?.title, m)
+      : plainTooltip;
+    const originTab = siblingTabs.before.find(
+      ({ content }) =>
+        content.kind === "chat" &&
+        content.target.kind === "server" &&
+        content.target.threadRef.threadId === originThreadId &&
+        content.target.threadRef.environmentId === originThreadEnvironmentId,
+    );
+    return (
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center self-stretch",
+          trailingInset == null && "pr-24",
+        )}
+        style={trailingInset == null ? undefined : { paddingInlineEnd: trailingInset }}
+        onContextMenu={handleHeaderContextMenu}
+      >
+        <PaneNotch>
+          <LayoutPaneTabStrip>
+            {showProject ? (
+              <span className="inline-flex min-w-0 max-w-36 shrink items-center px-1.5 text-xs [-webkit-app-region:no-drag]">
+                {projectAction}
+              </span>
+            ) : null}
+            {siblingTabs.before.map((tab) => (
+              <LayoutPaneTab key={tab.id} tab={tab} parentLink={tab.id === originTab?.id} />
+            ))}
+            {originTitle !== null && !originTab ? (
+              <span className={LAYOUT_TAB_SLOT_CLASS}>
+                <SharedTooltipTrigger
+                  render={
+                    <PaneTabButton
+                      type="button"
+                      aria-label={originDescription ?? originTitle}
+                      onClick={onOpenOrigin}
+                      onContextMenu={handleOriginContextMenu}
+                    />
+                  }
+                  label={originDescription ?? originTitle}
+                >
+                  <ParentThreadLinkLabel title={originTitle} />
+                </SharedTooltipTrigger>
+              </span>
+            ) : null}
+            {renamingTitle !== null ? (
+              <div
+                className={cn(
+                  PANE_TAB_CLASS,
+                  "max-w-full shrink-0 inset-ring inset-ring-ring/50 focus-within:inset-ring-ring",
+                )}
+              >
+                {tabIcon}
+                <input
+                  autoFocus
+                  dir="auto"
+                  aria-label={gt`Thread title`}
+                  className="min-w-24 max-w-full bg-transparent outline-none [field-sizing:content]"
+                  defaultValue={renamingTitle}
+                  onBlur={(event) => {
+                    if (renameCommittedRef.current) return;
+                    if (
+                      event.relatedTarget instanceof HTMLElement &&
+                      event.relatedTarget.closest("button")
+                    ) {
+                      stopRenaming();
+                      return;
+                    }
+                    commitRename(event.currentTarget.value);
+                  }}
+                  onFocus={(event) => {
+                    renameCommittedRef.current = false;
+                    event.currentTarget.select();
+                  }}
+                  onKeyDown={handleRenameKeyDown}
+                />
+              </div>
+            ) : (
+              <span className={LAYOUT_TAB_SLOT_CLASS}>
+                <SharedTooltipTrigger
+                  render={
+                    isServerThread ? (
+                      <PaneTabButton
+                        ref={titleButtonRef}
+                        data-layout-pane-tab={layoutTabId ?? undefined}
+                        data-selected-tab={layoutTabSelected ? "" : undefined}
+                        type="button"
+                        aria-pressed={true}
+                        aria-label={gt`Thread actions for ${{ title: activeThreadTitle }}`}
+                        aria-haspopup="menu"
+                        onClick={(event) => {
+                          if (
+                            layoutTabId !== null &&
+                            handlePaneTabClick(event, layoutTabId, { active: true })
+                          ) {
+                            return;
+                          }
+                          openMenuFromTitle(event);
+                        }}
+                        onAuxClick={handleTabAuxClick}
+                        onPointerDown={handleTabPointerDown}
+                        onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
+                      />
+                    ) : (
+                      <div
+                        className={PANE_TAB_CLASS}
+                        data-layout-pane-tab={layoutTabId ?? undefined}
+                        data-selected-tab={layoutTabSelected ? "" : undefined}
+                        onClick={(event) => {
+                          if (layoutTabId !== null) {
+                            handlePaneTabClick(event, layoutTabId, { active: true });
+                          }
+                        }}
+                        onAuxClick={handleTabAuxClick}
+                        onPointerDown={handleTabPointerDown}
+                      />
+                    )
+                  }
+                  label={tabTooltip}
+                  side="bottom"
+                  className="whitespace-pre-line"
+                >
+                  {tabIcon ? <span className={LAYOUT_TAB_ICON_CLASS}>{tabIcon}</span> : null}
+                  <h2
+                    className={cn(
+                      "min-w-0",
+                      PANE_TAB_TITLE_CLASS,
+                      ghostShown && PANE_GHOST_TAB_TITLE_CLASS,
+                    )}
+                    dir={textDirection(activeThreadTitle)}
+                  >
+                    {activeThreadTitle}
+                  </h2>
+                </SharedTooltipTrigger>
+                {layoutTabId !== null ? (
+                  <LayoutTabCloseButton tabId={layoutTabId} title={activeThreadTitle} />
+                ) : null}
+              </span>
+            )}
+            {siblingTabs.after.map((tab) => (
+              <LayoutPaneTab key={tab.id} tab={tab} />
+            ))}
+          </LayoutPaneTabStrip>
+          <LayoutNewTabButton tabId={layoutTabId} />
+        </PaneNotch>
+        {originBadge}
+        {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      </div>
+    );
+  }
   return (
     <div
       ref={breadcrumbContainerRef}
@@ -333,39 +642,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
-              {onNewThreadInProject === undefined ? (
-                <SharedTooltipTrigger
-                  render={
-                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
-                  }
-                  label={activeProjectName}
-                >
-                  {projectLabel}
-                </SharedTooltipTrigger>
-              ) : (
-                <SharedTooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={gt`New thread in ${{ project: activeProjectName }}`}
-                      onClick={onNewThreadInProject}
-                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      data-abandons-rename
-                    />
-                  }
-                  label={
-                    <>
-                      <T>
-                        New thread in <Var>{activeProjectName}</Var>
-                      </T>
-                    </>
-                  }
-                >
-                  {projectLabel}
-                </SharedTooltipTrigger>
-              )}
-            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbItem className="shrink">{projectAction}</WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
@@ -467,23 +744,7 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
-          {renamingTitle === null && activeThreadLinkOrigin ? (
-            <SharedTooltipTrigger
-              render={<Badge variant="info" size="sm" />}
-              label={
-                <>
-                  <T>
-                    Started by an agent on <Var>{activeThreadLinkOrigin}</Var> through a linked
-                    environment.
-                  </T>
-                </>
-              }
-            >
-              <T>
-                From <Var>{activeThreadLinkOrigin}</Var>
-              </T>
-            </SharedTooltipTrigger>
-          ) : null}
+          {originBadge}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

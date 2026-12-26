@@ -6,6 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
+import { LayoutPaneContext, useLayoutPane } from "../../layout/layoutPaneContext";
 import type { PendingUserInput } from "../../session-logic";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -74,6 +75,26 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
     expect(onToggleOption.mock.calls).toEqual(toggles ? [["question", "Incremental"]] : []);
   },
 );
+
+it("sends digit shortcuts only to the focused pane when both panes have questions", async () => {
+  const other = vi.fn(() => true);
+  const focused = vi.fn(() => true);
+  function Questions() {
+    const pane = useLayoutPane();
+    return (
+      <>
+        <LayoutPaneContext value={{ ...pane, focused: false }}>{panel(other)}</LayoutPaneContext>
+        {panel(focused)}
+      </>
+    );
+  }
+  await using _screen = await render(<Questions />);
+  expect(document.querySelectorAll("[data-pending-user-input-options]")).toHaveLength(1);
+
+  await userEvent.keyboard("1");
+  expect(other).not.toHaveBeenCalled();
+  expect(focused.mock.calls).toEqual([["question", "Incremental"]]);
+});
 
 it("picks an option with Alt+1 from the answer box while keeping bare digits typing", async () => {
   const onToggleOption = vi.fn(() => true);

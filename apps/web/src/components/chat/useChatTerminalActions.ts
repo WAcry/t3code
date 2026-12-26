@@ -8,6 +8,8 @@ import type {
 import type { Dispatch } from "react";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
+import { useLayoutPane } from "../../layout/layoutPaneContext";
+import { toggleThreadTerminalPane } from "../../layout/openRules";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
@@ -89,6 +91,7 @@ interface ChatTerminalActionsInput {
 export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const m = useMessages();
   const view = useOwnerWindow();
+  const { tabId } = useLayoutPane();
   const {
     environmentId,
     composerRef,
@@ -145,7 +148,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusActiveDrawerTerminal(activeThreadRef);
   };
   const setTerminalOpenStable = useStableCallback(setTerminalOpen);
-  const toggleTerminalVisibility = () => {
+  const toggleDrawer = () => {
     if (!activeThreadRef) return;
     const nextOpen = !terminalUiState.terminalOpen;
     if (
@@ -174,6 +177,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       return;
     }
     setTerminalOpen(nextOpen);
+  };
+  const toggleTerminalVisibility = () => {
+    if (tabId === null || !activeThreadRef) return toggleDrawer();
+    toggleThreadTerminalPane(activeThreadRef, () => {
+      if (!terminalUiState.terminalOpen) toggleDrawer();
+    });
   };
   const toggleTerminalVisibilityStable = useStableCallback(toggleTerminalVisibility);
   const splitTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {

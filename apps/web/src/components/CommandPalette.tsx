@@ -124,7 +124,11 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import {
+  updateClientSettings,
+  useClientSettings,
+  useScrollingWorkspacesEnabled,
+} from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -302,8 +306,9 @@ import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-gro
 import { projectHasReadyProvider } from "@t3tools/client-runtime/state/new-thread-project";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
-import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
+import { buildLayoutPaletteItems, buildOpenBesidePaletteItem } from "../layout/layoutPaletteItems";
+import { returnKeyboardToFocusedPane } from "../layout/layoutPaneContext";
+import { useOpenLayoutPage } from "../layout/pageNavigation";
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
@@ -355,6 +360,8 @@ function CommandPalettePopupMountMarker() {
 }
 
 export function CommandPaletteDialog(props: {
+  readonly onDismiss: () => void;
+  readonly wasDismissed: () => boolean;
   readonly mode: SearchOverlayMode;
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
@@ -386,15 +393,22 @@ export function CommandPaletteDialog(props: {
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (returnFocus === false) return false;
+        if (
+          props.wasDismissed() &&
+          returnFocus instanceof HTMLElement &&
+          !returnFocus.closest("[data-layout-strip]")
+        ) {
+          return returnFocus;
+        }
+        if (!document.querySelector("[data-app-modal]") && returnKeyboardToFocusedPane())
+          return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
         composer.focusAtEnd();
         return false;
       }}
-      onBackdropPointerDown={() => {
-        props.setOpen(false);
-      }}
+      onBackdropPointerDown={props.onDismiss}
     >
       <CommandPalettePopupMountMarker />
       {props.mode === "files" ? (
@@ -429,6 +443,8 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
+  const openLayoutPage = useOpenLayoutPage();
+  const scrollingWorkspaces = useScrollingWorkspacesEnabled();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
@@ -1853,6 +1869,15 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(...currentThreadActionItems);
 
+  // The side pane's tabs and the terminal, beside the focused chat.
+  const openBesideItem =
+    activeThread || activeDraftThread ? buildOpenBesidePaletteItem(messages) : null;
+  if (openBesideItem) actionItems.push(openBesideItem);
+  // The index shows the layout too once there is a project.
+  if (activeThread || activeDraftThread || (pathname === "/" && projects.length > 0)) {
+    actionItems.push(...buildLayoutPaletteItems(scrollingWorkspaces, messages));
+  }
+
   actionItems.push({
     kind: "action",
     value: "action:open-file-picker",
@@ -1984,7 +2009,7 @@ function OpenCommandPaletteDialog(props: {
       title: gt`Open pull requests`,
       icon: <PullRequestGlyph.pullRequest className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await navigate({ to: "/pull-requests", search: readPullRequestListPreferences() });
+        await openLayoutPage("pull-requests");
       },
     });
   }
@@ -2001,7 +2026,7 @@ function OpenCommandPaletteDialog(props: {
       title: gt`Open issues`,
       icon: <IssueGlyph.issue className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await navigate({ to: "/issues", search: readIssueListPreferences() });
+        await openLayoutPage("issues");
       },
     });
   }
@@ -2042,7 +2067,7 @@ function OpenCommandPaletteDialog(props: {
       title: gt`Open workflows`,
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await navigate({ to: "/workflows" });
+        await openLayoutPage("workflows");
       },
     });
   }

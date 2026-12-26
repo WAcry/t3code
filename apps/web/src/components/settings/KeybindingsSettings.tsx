@@ -55,7 +55,8 @@ import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useClientSettings } from "../../hooks/useSettings";
+import { useClientSettings, useScrollingWorkspacesEnabled } from "../../hooks/useSettings";
+import { isScrollingWorkspaceCommand } from "../../layout/layoutBehavior";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
@@ -1518,11 +1519,17 @@ function keybindingAnchorIds(rows: ReturnType<typeof buildKeybindingRows>) {
 function useKeybindingCatalog() {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
   const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
-  const m = useMessages();
+  const scrollingWorkspaces = useScrollingWorkspacesEnabled();
   const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
+  const m = useMessages();
+  // Shortcuts that only drive scrolling workspaces stay hidden until the Labs toggle is on.
+  const listed = (command: KeybindingCommand) =>
+    scrollingWorkspaces || !isScrollingWorkspaceCommand(command);
   return {
-    commandOptions: buildKeybindingCommandOptions(merged, m),
-    allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m),
+    commandOptions: buildKeybindingCommandOptions(merged, m).filter(listed),
+    allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m).filter((row) =>
+      listed(row.command),
+    ),
   };
 }
 

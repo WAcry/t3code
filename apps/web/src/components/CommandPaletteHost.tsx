@@ -30,6 +30,11 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
+  const dismissedSessionRef = useRef<number | null>(null);
+  const dismiss = () => {
+    dismissedSessionRef.current = state.session;
+    setOpen(false);
+  };
   const submenuEscapeRef = useRef<(() => boolean) | null>(null);
 
   return (
@@ -58,7 +63,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
             return;
           }
           const closedBeforePopupMounted = !open && !isCommandPalettePopupMounted();
-          setOpen(open);
+          if (open) setOpen(true);
+          else dismiss();
           if (closedBeforePopupMounted) {
             requestAnimationFrame(() => {
               if (useCommandPaletteStore.getState().open || isCommandPalettePopupMounted()) return;
@@ -76,6 +82,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         {dialogMounted ? (
           <Suspense fallback={null}>
             <LazyCommandPaletteDialog
+              onDismiss={dismiss}
+              wasDismissed={() => dismissedSessionRef.current === state.session}
               mode={state.mode}
               session={state.session}
               openIntent={state.openIntent}

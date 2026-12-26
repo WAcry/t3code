@@ -23,7 +23,7 @@ import {
   type DesktopPreviewScreenshotArtifact,
   type DesktopPreviewTabDefaults,
 } from "@t3tools/contracts/ipc";
-import type { PreviewForwardedShortcut } from "@t3tools/contracts/keybindings";
+import type { KeybindingShortcut, PreviewForwardedShortcut } from "@t3tools/contracts/keybindings";
 import type { PreviewAutomationLoadError } from "@t3tools/contracts/previewAutomation";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { matchesKeybindingShortcut, resolveEventKeys } from "@t3tools/shared/keybindings";
@@ -61,6 +61,7 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import {
   MENU_ACTION_CHANNEL,
   PREVIEW_ANNOTATION_VOICE_EVENT_CHANNEL,
+  PREVIEW_FORWARDED_KEY_CHORD_CHANNEL,
   PREVIEW_PICTURE_IN_PICTURE_FRAME_CHANNEL,
 } from "../ipc/channels.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
@@ -607,6 +608,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
 
   let forwardedShortcuts: ReadonlyArray<PreviewForwardedShortcut> = [];
+  let forwardedKeyChords: ReadonlyArray<KeybindingShortcut> = [];
   const annotationThemeRef = yield* Ref.make(DEFAULT_ANNOTATION_THEME);
   const annotationSendEnabled = new Map<string, boolean>();
   const mainWindowRef = yield* Ref.make<Option.Option<BrowserWindow>>(Option.none());
@@ -1645,42 +1647,47 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const matchForwardedShortcut = (
       keys: Parameters<typeof matchesKeybindingShortcut>[0],
       allowDottedIFallback: boolean,
-    ) =>
-      !(
+    ) => {
+      if (
         hostPlatform !== "darwin" &&
         keys.ctrlKey &&
         keys.altKey &&
         /^(?:[^a-zA-Z0-9]|Dead)$/u.test(keys.key)
-      ) &&
-      forwardedShortcuts.find(({ shortcut }) =>
+      )
+        return undefined;
+      const matches = (shortcut: KeybindingShortcut) =>
         matchesKeybindingShortcut(
           keys,
           shortcut,
           hostPlatform === "darwin" ? "MacIntel" : hostPlatform,
           undefined,
           allowDottedIFallback,
-        ),
-      );
+        );
+      const menu = forwardedShortcuts.find(({ shortcut }) => matches(shortcut));
+      // The page gets first refusal on find and zoom. While a layout is mounted it can route
+      // overlapping commands to the focused pane. The root menu remains the fallback.
+      if (menu && PAGE_FIRST_FORWARDED_COMMANDS.has(menu.command)) return menu;
+      return forwardedKeyChords.some(matches) ? "layout" : menu;
+    };
     const findForwardedShortcut = (keys: Parameters<typeof matchesKeybindingShortcut>[0]) =>
       matchForwardedShortcut(keys, false) ??
       (keys.key.toLowerCase() === "i\u0307" ? matchForwardedShortcut(keys, true) : undefined);
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
       syncMenuShortcuts(wc, input);
       const host = wc.hostWebContents;
-      const forwarded =
-        input.type === "keyDown" &&
+      const keys = input.type === "keyDown" &&
         !input.isComposing &&
         host &&
         !host.isDestroyed() &&
-        holdsKeyboardFocus(wc) &&
-        findForwardedShortcut({
+        holdsKeyboardFocus(wc) && {
           key: input.key,
           code: input.code,
           metaKey: input.meta,
           ctrlKey: input.control,
           shiftKey: input.shift,
           altKey: input.alt,
-        });
+        };
+      const forwarded = keys && findForwardedShortcut(keys);
       if (
         hostPlatform !== "darwin" &&
         input.type === "keyDown" &&
@@ -1699,6 +1706,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         return;
       }
       if (forwarded && host) {
+        if (forwarded === "layout") {
+          event.preventDefault();
+          if (!input.isAutoRepeat) host.send(PREVIEW_FORWARDED_KEY_CHORD_CHANNEL, keys);
+          return;
+        }
         // The page keeps these keys. Only the main-frame preload can report one it
         // left unhandled, so a focused iframe (e.g. Google Docs' input) keeps its own find or zoom.
         if (PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
@@ -1740,7 +1752,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       const keys = decodePageShortcutKeys(rawKeys);
       if (Option.isNone(keys)) return;
       const forwarded = findForwardedShortcut(keys.value);
-      if (!forwarded || !PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
+      if (
+        !forwarded ||
+        forwarded === "layout" ||
+        !PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)
+      )
+        return;
       host.send(MENU_ACTION_CHANNEL, forwarded.command);
     };
     yield* Scope.addFinalizer(
@@ -3988,6 +4005,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     setCaptureDrawn,
     setColorScheme,
     setMainWindow,
+    setForwardedKeyChords: (shortcuts: ReadonlyArray<KeybindingShortcut>) =>
+      Effect.sync(() => {
+        forwardedKeyChords = shortcuts;
+      }),
     setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) =>
       Effect.sync(() => {
         forwardedShortcuts = shortcuts;
@@ -4170,6 +4191,9 @@ export class PreviewManager extends Context.Service<
   PreviewManager,
   {
     readonly setMainWindow: (window: BrowserWindow) => Effect.Effect<void, PreviewManagerError>;
+    readonly setForwardedKeyChords: (
+      shortcuts: ReadonlyArray<KeybindingShortcut>,
+    ) => Effect.Effect<void>;
     readonly setForwardedShortcuts: (
       shortcuts: ReadonlyArray<PreviewForwardedShortcut>,
     ) => Effect.Effect<void>;
@@ -4350,6 +4374,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   return PreviewManager.of({
     setMainWindow: operations.setMainWindow,
     setForwardedShortcuts: operations.setForwardedShortcuts,
+    setForwardedKeyChords: operations.setForwardedKeyChords,
     getBrowserSession: Effect.fn("PreviewManager.getBrowserSession")(
       function* (scope, persistent, namespace) {
         const session = yield* browserSession

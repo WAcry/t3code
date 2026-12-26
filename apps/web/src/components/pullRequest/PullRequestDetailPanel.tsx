@@ -6,7 +6,6 @@ import {
 } from "@t3tools/shared/pullRequestAnchor";
 import { PULL_REQUEST_ACTIVITY_STALE_TIME_MS } from "@t3tools/client-runtime/state/pull-requests";
 import { normalizeThreadPullRequestKey } from "@t3tools/client-runtime/thread-pull-requests";
-import { useAtomValue } from "@effect/atom-react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";
 import { pullRequestReferenceHostTarget } from "@t3tools/client-runtime/change-request-links";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -60,12 +59,13 @@ import type { MessageResolver } from "~/i18n/messages";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { type PullRequestDetailTab, useRightPanelStore } from "~/rightPanelStore";
-import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useEnvironmentSettings, useScrollingWorkspacesEnabled } from "~/hooks/useSettings";
+import { openPullRequestWorkspace } from "~/layout/openRules";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
-import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
-import { primaryServerKeybindingsAtom } from "~/state/server";
+import type { ShortcutMatchContext } from "~/keybindings";
+import { usePaneCommands } from "~/layout/paneCommands";
 import {
   prepareDraftCheckout,
   usePullRequestDefaultMergeMethodResolver,
@@ -512,6 +512,7 @@ export function PullRequestDetailPanel({
   const [selectedTab, setTab] = useState<PullRequestDetailTab>(
     () => linkedTab(parsePullRequestAnchor(revealUrl, false)) ?? initialTab,
   );
+  const scrollingWorkspaces = useScrollingWorkspacesEnabled();
   const reviewGuidesEnabled = useEnvironmentSettings(
     environmentId,
     (settings) => settings.reviewGuidesEnabled,
@@ -706,7 +707,6 @@ export function PullRequestDetailPanel({
   const terminology = sourceControlClients.get(
     handoffSummary?.provider ?? listEntry?.provider ?? referenceHost.provider,
   ).changeRequest;
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { copyToClipboard: copyReference } = useCopyToClipboard<string>({
     target: {
       target: `${terminology.singular} reference`,
@@ -734,43 +734,42 @@ export function PullRequestDetailPanel({
         description: thrownErrorMessage(error, resolve),
       }),
   });
-  const copyFromShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      !shortcutsEnabled ||
-      backgroundThread ||
-      event.defaultPrevented ||
-      isCommandPaletteOpen(view) ||
-      (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
-    )
-      return;
-    const command = resolveShortcutCommand(event, keybindings, {
-      context: getShortcutContext(),
-    });
-    if (command !== "pullRequest.copyNumber") return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!event.repeat)
-      copyReference(
-        `#${reference.number}`,
-        resolve(
-          msg`Failed to copy ${select(
-            { term: changeRequestTermKind(terminology) },
-            {
-              mr: "MR",
-              cr: "change request",
-              other: "PR",
-            },
-          )} number`,
-        ),
-      );
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown capture listener for the copy-number shortcut
-  useEffect(() => {
-    if (!shortcutsEnabled || backgroundThread) return;
-    const onKeyDown = (event: KeyboardEvent) => copyFromShortcut(event);
-    view.addEventListener("keydown", onKeyDown, true);
-    return () => view.removeEventListener("keydown", onKeyDown, true);
-  }, [backgroundThread, shortcutsEnabled, view]);
+  const copyUrl = handoffSummary?.url ?? referenceHost.url;
+  usePaneCommands(
+    {
+      "thread.copyReference": (event) => {
+        if (!copyUrl || isCommandPaletteOpen(view)) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat)
+          copyReference(copyUrl, resolve(msg("Failed to copy link to the clipboard.")));
+      },
+      "pullRequest.copyNumber": (event) => {
+        if (isCommandPaletteOpen(view)) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat)
+          copyReference(
+            `#${reference.number}`,
+            resolve(
+              msg`Failed to copy ${select(
+                { term: changeRequestTermKind(terminology) },
+                {
+                  mr: "MR",
+                  cr: "change request",
+                  other: "PR",
+                },
+              )} number`,
+            ),
+          );
+      },
+    },
+    {
+      enabled: shortcutsEnabled && !backgroundThread,
+      capture: true,
+      context: getShortcutContext,
+    },
+  );
   const autoMergeKey = `${pullRequestKey}:${detail?.autoMergeMethod ?? ""}`;
   const [seenAutoMergeKey, setSeenAutoMergeKey] = useState<string | null>(null);
   if (seenAutoMergeKey !== autoMergeKey) {
@@ -1920,6 +1919,11 @@ export function PullRequestDetailPanel({
                 linkThreadRef={
                   threadRef ??
                   (typeof composerDraftTarget === "object" ? composerDraftTarget : null)
+                }
+                onOpenAsWorkspace={
+                  threadRef !== null && context !== "page" && scrollingWorkspaces
+                    ? () => openPullRequestWorkspace(threadRef, reference.number)
+                    : undefined
                 }
                 onThreadPickerOpenChange={setThreadPickerOpen}
                 refreshing={refreshing}

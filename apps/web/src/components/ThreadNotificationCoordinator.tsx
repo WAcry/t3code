@@ -1,3 +1,6 @@
+import { selectVisibleLayoutTabs } from "../layout/layoutModel";
+import { useLayoutStore } from "../layout/layoutStore";
+import { followLayoutCompanions } from "../layout/openRules";
 import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -117,6 +120,7 @@ export function startThreadNotifications(
     (router.state.matches.at(-1)?.params ?? {}) as {
       environmentId?: EnvironmentId;
       threadId?: ThreadId;
+      draftId?: string;
     };
   /** The thread in the open tab of the route thread's panel. */
   const activePanelThreadId = (byThreadKey = useRightPanelStore.getState().byThreadKey) => {
@@ -130,6 +134,20 @@ export function startThreadNotifications(
   /** Whether the main window shows the thread: on its own route, or a side chat as the open panel tab. */
   const isOnScreen = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
     const active = activeThread();
+    if (active.threadId !== undefined || active.draftId !== undefined) {
+      const { layout, scrolledOffTabIds } = useLayoutStore.getState();
+      if (
+        selectVisibleLayoutTabs(layout).some(
+          (tab) =>
+            !scrolledOffTabIds.has(tab.id) &&
+            tab.content.kind === "chat" &&
+            tab.content.target.kind === "server" &&
+            tab.content.target.threadRef.environmentId === environmentId &&
+            tab.content.target.threadRef.threadId === thread.id,
+        )
+      )
+        return true;
+    }
     if (active.environmentId !== environmentId || active.threadId === undefined) return false;
     if (active.threadId === thread.id) return true;
     return thread.lineage.sideChat === true && activePanelThreadId() === thread.id;
@@ -297,11 +315,15 @@ export function startThreadNotifications(
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
-    const openThread = () =>
+    const openThread = () => {
+      followLayoutCompanions(() =>
+        useLayoutStore.getState().focusChat({ kind: "server", threadRef }),
+      );
       void router.navigate({
         to: "/$environmentId/$threadId",
         params: resolveThreadOpenRoute(threadRef, thread, false),
       });
+    };
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&

@@ -15,6 +15,7 @@ import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../../test/render";
+import { LayoutPaneContext } from "../../layout/layoutPaneContext";
 
 const selectedIssue = {
   who: "all",
@@ -50,7 +51,7 @@ const connections = Atom.make<ReadonlyArray<Partial<WorkspaceEnvironment>>>([]);
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => state.navigate) as never,
-  useSearch: (() => state.search ?? selectedIssue) as never,
+  useLocation: (() => ({ search: state.search ?? selectedIssue })) as never,
 }));
 vi.mock(import("~/state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
@@ -277,22 +278,36 @@ describe("IssuesPage selection", () => {
     expect(edits.filter((options) => options.replace !== true).length).toBeLessThanOrEqual(1);
   });
 
-  it("copies the open issue link on Cmd/Ctrl+Shift+C with feedback", async () => {
+  it("copies the open issue link on Cmd/Ctrl+Shift+C only in the focused pane", async () => {
     using setupState = setup();
     setupState.registry.set(answers, [[environmentId, issuePage("7", "Selected issue", "next")]]);
     const writeText = vi.fn().mockResolvedValue(undefined);
     using _clipboard = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(writeText);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    const ui = () => (
+    const ui = (focused: boolean) => (
       <RegistryContext value={setupState.registry}>
-        <IssuesPage />
+        <LayoutPaneContext
+          value={{
+            tabId: null,
+            paneId: null,
+            split: true,
+            narrow: false,
+            leadingEdge: false,
+            trailingEdge: true,
+            focused,
+            related: false,
+            visible: true,
+          }}
+        >
+          <IssuesPage />
+        </LayoutPaneContext>
       </RegistryContext>
     );
-    await using screen = await render(ui());
+    await using screen = await render(ui(false));
     const row = screen.getByRole("button", { name: /Selected issue/ });
     await act(() => (row.element() as HTMLButtonElement).click());
 
-    await act(() => {
+    const pressCopy = () => {
       document.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "C",
@@ -302,8 +317,12 @@ describe("IssuesPage selection", () => {
           cancelable: true,
         }),
       );
-    });
+    };
 
+    await act(pressCopy);
+    expect(writeText).not.toHaveBeenCalled();
+    await screen.rerender(ui(true));
+    await act(pressCopy);
     expect(writeText).toHaveBeenCalledWith("https://github.com/owner/repo/issues/7");
   });
 

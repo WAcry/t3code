@@ -1,3 +1,4 @@
+import { WorkspacePlane } from "../layout/WorkspacePlane";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -518,7 +519,7 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
-        {children}
+        <WorkspacePlane>{children}</WorkspacePlane>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />

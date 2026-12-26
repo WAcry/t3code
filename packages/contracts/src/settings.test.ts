@@ -11,6 +11,7 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_LAYOUT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
@@ -169,6 +170,26 @@ describe("resolveIdleCompaction", () => {
       expect(encoded.compactIdleThreads).toBe(mode === "beforeCacheExpires");
       expect(encoded.idleCompaction).toBe(mode);
     }
+  });
+});
+
+describe("client layout settings", () => {
+  it("preserves absence so old clients can migrate their primary environment's layout", () => {
+    expect(decodeClientSettings({}).layout).toBeUndefined();
+    expect(encodeClientSettings(decodeClientSettings({}))).not.toHaveProperty("layout");
+  });
+
+  it("defaults the remaining fields and round-trips a saved layout", () => {
+    const settings = decodeClientSettings({
+      layout: { terminalPlacement: "new-column" },
+      pinnedProjectKeys: ["project"],
+    });
+    expect(settings).not.toHaveProperty("pinnedProjectKeys");
+    expect(settings.layout).toEqual({
+      ...DEFAULT_LAYOUT_SETTINGS,
+      terminalPlacement: "new-column",
+    });
+    expect(decodeClientSettings(encodeClientSettings(settings))).toEqual(settings);
   });
 });
 

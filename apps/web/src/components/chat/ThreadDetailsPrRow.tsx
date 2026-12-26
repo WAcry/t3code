@@ -98,6 +98,7 @@ export function ThreadDetailsPrRow({
   project,
   label,
   onOpen,
+  onPress,
   onActed,
   onStopWatching,
   composerTarget,
@@ -109,6 +110,7 @@ export function ThreadDetailsPrRow({
   status: PrStatusIndicator | null;
   project: EnvironmentProject | null;
   label: string;
+  onPress?: ((event: React.PointerEvent<HTMLElement>) => void) | undefined;
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: () => void;
   onStopWatching?: (() => void) | undefined;
@@ -567,6 +569,7 @@ export function ThreadDetailsPrRow({
           aria-label={openAriaLabel}
           onPointerEnter={preloadPullRequestDetailPanel}
           onFocus={preloadPullRequestDetailPanel}
+          onPointerDown={onPress}
           onClick={onOpen}
           onAuxClick={onOpen}
         />

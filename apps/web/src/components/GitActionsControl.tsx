@@ -138,6 +138,10 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { usePaneCommands } from "~/layout/paneCommands";
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isModalDialogOpen } from "~/lib/modalDialog";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -1457,6 +1461,33 @@ function CheckoutGitActionsControl({
     setExcludedFiles(new Set());
     setIsEditingFiles(false);
   };
+
+  // Only the thread's own checkout follows its branch. Other repository rows can be
+  // expanded at the same time and must never pick up the focused chat's shortcut.
+  const view = useOwnerWindow();
+  usePaneCommands(
+    {
+      "git.commitPush": (event) => {
+        if (event.repeat || isCommandPaletteOpen(view) || isModalDialogOpen(view.document))
+          return false;
+        event.preventDefault();
+        void runGitActionWithToast({ action: "commit_push" });
+      },
+    },
+    {
+      enabled:
+        branchFollower !== undefined &&
+        showActions &&
+        isRepo &&
+        canWriteSourceControl &&
+        !isGitActionRunning &&
+        gitStatusForActions !== null &&
+        gitStatusForActions.refName !== null &&
+        gitStatusForActions.hasWorkingTreeChanges &&
+        gitStatusForActions.behindCount === 0 &&
+        (hasPrimaryRemote || gitStatusForActions.hasUpstream),
+    },
+  );
 
   const runQuickAction = () => {
     if (quickAction.kind === "open_publish") {

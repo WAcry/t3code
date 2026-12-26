@@ -62,6 +62,8 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { isLayoutGhostTab, selectFocusedTab } from "~/layout/layoutModel";
+import { useLayoutStore } from "~/layout/layoutStore";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -160,6 +162,35 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
+function freshLayout() {
+  const { reset } = useLayoutStore.getState();
+  reset();
+  return { [Symbol.dispose]: reset };
+}
+
+const focusedTab = () => selectFocusedTab(useLayoutStore.getState().layout)!;
+
+it("sending keeps a preview tab open when navigating to another thread", async () => {
+  using _layout = freshLayout();
+  const thread = threadWithHistory("keep-sent", 1);
+  const other = threadWithHistory("keep-sent-other", 1);
+  using _environment = installFakeEnvironment([thread, other], { acceptCommands: true });
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const original = focusedTab();
+  expect(isLayoutGhostTab(original)).toBe(true);
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("Keep this chat{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
+  );
+  expect(isLayoutGhostTab(focusedTab())).toBe(false);
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
+  await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+  expect(focusedTab().id).not.toBe(original.id);
+});
+
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -182,6 +213,7 @@ it("a new draft does not load its reserved thread before the server lists it", a
 });
 
 it("a first New worktree send reaches launch while Git status is pending", async () => {
+  using _layout = freshLayout();
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({
@@ -212,10 +244,12 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await expect.element(editor).toBeVisible();
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
   await userEvent.click(editor);
+  expect(isLayoutGhostTab(focusedTab())).toBe(true);
   await insertText("Start without waiting for status");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
   expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  expect(isLayoutGhostTab(focusedTab())).toBe(false);
   const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
   await expect.element(projectCheck).toBeVisible();
   const setup = page.getByRole("region", { name: "Worktree setup" });
@@ -352,7 +386,8 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
   );
   const draft = () => useComposerDraftStore.getState().getDraftSession(draftId);
   await vi.waitFor(() => expect(draft()?.loadBalancedEnvironmentId).toBe(ENVIRONMENT_ID));
-  const editor = page.getByTestId("composer-editor");
+  // Kept tabs retain their off-screen editors. Only the visible draft accepts input.
+  const editor = page.getByRole("textbox", { name: "Message New thread" });
   await userEvent.click(editor);
   await insertText("run where there is room");
   busy = ENVIRONMENT_ID;
@@ -494,6 +529,7 @@ it.each(["image only", "text with an image"] as const)(
 it.each(["new", "existing"] as const)(
   "Enter while an image compresses shows a cancellable banner, cancels on edit or Esc, and still sends after leaving a %s thread",
   async (kind) => {
+    using _layout = freshLayout();
     const thread = threadWithHistory(`upload-wait-${kind}`, 1);
     const other = threadWithHistory(`upload-wait-other-${kind}`, 1);
     using _environment = installFakeEnvironment(kind === "existing" ? [thread, other] : [other], {
@@ -547,6 +583,7 @@ it.each(["new", "existing"] as const)(
     await expect.element(page.getByText("Sending once image is ready")).not.toBeInTheDocument();
 
     // Enter arms again; leaving the thread still sends once the image is ready.
+    const originalTabId = focusedTab().id;
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
     await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
@@ -567,8 +604,50 @@ it.each(["new", "existing"] as const)(
       }
     });
     launch.release();
+    // A delayed send must not keep a different chat that reuses the original tab id.
+    expect(focusedTab().id).toBe(originalTabId);
+    expect(isLayoutGhostTab(focusedTab())).toBe(true);
   },
 );
+
+it("a waiting send ignores images preparing in the newly focused pane", async () => {
+  await page.viewport(1600, 1000);
+  using _layout = freshLayout();
+  const thread = threadWithHistory("waiting-send", 1);
+  const other = threadWithHistory("other-pane", 1);
+  using _environment = installFakeEnvironment([thread, other], { acceptCommands: true });
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("Send from the original pane");
+  const draftKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  const image = { id: "image", name: "shot.png", file: new File([PNG], "shot.png"), hidden: false };
+  addPreparingComposerImages(draftKey, [image]);
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
+
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, other.id);
+  useLayoutStore
+    .getState()
+    .openTab({ kind: "chat", target: { kind: "server", threadRef } }, { placement: "new-column" });
+  await expect.element(page.getByText(`Answer 0 for ${other.id}.`)).toBeVisible();
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${other.id}`),
+  );
+  const otherKey = scopedThreadKey(threadRef);
+  const otherImage = { ...image, id: "other-image" };
+  addPreparingComposerImages(otherKey, [otherImage]);
+  try {
+    removePreparingComposerImages(draftKey, new Set([image.id]));
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "message.dispatch", threadId: thread.id }),
+      ),
+    );
+  } finally {
+    removePreparingComposerImages(otherKey, new Set([otherImage.id]));
+  }
+});
 
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
@@ -1254,16 +1333,20 @@ it("opening the right panel keeps the chat on screen", async () => {
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 
-  act(() => useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "diff"));
+  await act(() =>
+    useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "diff"),
+  );
 
   // The chat once rendered forever here, and the app's error screen replaced both.
-  await vi.waitFor(() =>
-    expect(document.querySelector("[data-active-tab='true']")).toHaveTextContent("Diff"),
-  );
+  // The chat and the diff each have their own active tab.
+  const diff = page.getByRole("button", { name: "Diff", exact: true });
+  await expect.element(diff).toBeVisible();
+  await expect.element(diff).toHaveAttribute("data-active-tab", "true");
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 });
 
 it("leaves a deleted thread's link when the environment has no other threads", async () => {
+  using _layout = freshLayout();
   const deleted = { ...threadWithHistory("thread-deleted", 1), deleted: true as const };
   using _environment = installFakeEnvironment([deleted]);
   await page.viewport(1400, 900);

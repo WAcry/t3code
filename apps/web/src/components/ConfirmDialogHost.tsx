@@ -1,7 +1,8 @@
 import { msg, T, useMessages } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { confirmDialogsFor } from "../confirmDialog";
+import { returnKeyboardToFocusedPane } from "../layout/layoutPaneContext";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import {
   AlertDialog,
@@ -14,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
+import { useDialogActionInitialFocus } from "./ui/dialog";
 import { ScrollArea } from "./ui/scroll-area";
 import type { MessageResolver } from "../i18n/messages";
 
@@ -60,7 +62,10 @@ export function resolveConfirmDialogCopy(
 
 export function ConfirmDialogHost() {
   const m = useMessages();
-  const queue = confirmDialogsFor(useOwnerWindow());
+  const view = useOwnerWindow();
+  const queue = confirmDialogsFor(view);
+  const openerRef = useRef<Element | null>(null);
+  const { popupRef, initialFocus } = useDialogActionInitialFocus();
   const state = useSyncExternalStore(queue.subscribe, queue.read, queue.read);
 
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
@@ -80,7 +85,25 @@ export function ConfirmDialogHost() {
         if (!open) queue.completeClose(state);
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        ref={popupRef}
+        initialFocus={(openType) => {
+          openerRef.current = view.document.activeElement;
+          return initialFocus(openType);
+        }}
+        finalFocus={() => {
+          const opener = openerRef.current;
+          if (view !== window || (opener?.isConnected && !opener.closest("[data-layout-strip]")))
+            return true;
+          // A confirmation can close the tab that opened it or leave a different pane focused.
+          if (returnKeyboardToFocusedPane()) return false;
+          return (
+            document.querySelector<HTMLElement>(
+              "[data-layout-pane-focused] [contenteditable='true']",
+            ) ?? true
+          );
+        }}
+      >
         <AlertDialogHeader className={details ? "shrink-0" : undefined}>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {copy.description ? (

@@ -42,6 +42,7 @@ import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
   DEFAULT_KEYBINDINGS,
+  RETIRED_DEFAULT_KEYBINDINGS,
   mergeWithDefaultKeybindings,
   compileResolvedKeybindingRule,
   compileResolvedKeybindingsConfig,
@@ -109,34 +110,18 @@ function defaultKeybinding(command: KeybindingRule["command"], key: string): Key
 const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   readonly id: string;
   readonly match: KeybindingRule;
-  /** Skips commands with any saved rule besides `match`, since the user changed those. */
-  readonly onlyStock?: true;
   readonly add?: KeybindingRule;
   readonly replaceWith?: KeybindingRule;
 }> = [
   {
     id: "thread.next:ctrl+tab",
     match: { key: "ctrl+tab", command: "thread.recent.next", when: "isDesktop" },
-    replaceWith: defaultKeybinding("thread.next", "ctrl+tab"),
+    replaceWith: defaultKeybinding("tab.next", "ctrl+tab"),
   },
   {
     id: "thread.previous:ctrl+shift+tab",
     match: { key: "ctrl+shift+tab", command: "thread.recent.previous", when: "isDesktop" },
-    replaceWith: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
-  },
-  // Stable releases before 0.1.17 never had the thread.recent.* defaults above, and 0.1.17 recorded
-  // those IDs without adding Ctrl+Tab, so these need their own.
-  {
-    id: "thread.next:add-ctrl+tab",
-    match: defaultKeybinding("thread.next", "mod+shift+]"),
-    onlyStock: true,
-    add: defaultKeybinding("thread.next", "ctrl+tab"),
-  },
-  {
-    id: "thread.previous:add-ctrl+shift+tab",
-    match: defaultKeybinding("thread.previous", "mod+shift+["),
-    onlyStock: true,
-    add: defaultKeybinding("thread.previous", "ctrl+shift+tab"),
+    replaceWith: defaultKeybinding("tab.previous", "ctrl+shift+tab"),
   },
   {
     id: "composer.sendBackground:mod+enter",
@@ -553,8 +538,27 @@ const make = Effect.gen(function* () {
         );
         return;
       }
-      const customConfig = runtimeConfig.keybindings;
+      // Retire only the exact defaults. Keep each original entry paired with its decoded
+      // rule so rewriting the file preserves extra fields and user-edited conditions.
+      const retained = runtimeConfig.keybindings
+        .map((rule, index) => ({ rule, entry: runtimeConfig.entries[index] }))
+        .filter(
+          ({ rule }) =>
+            !RETIRED_DEFAULT_KEYBINDINGS.some(
+              (retired) =>
+                rule.command === retired.command &&
+                rule.key === retired.key &&
+                rule.when === retired.when,
+            ),
+        );
+      const customConfig = retained.map(({ rule }) => rule);
       const existingCommands = new Set(customConfig.map((entry) => entry.command));
+      const matchedDefaults = pendingLateDefaults.filter(({ match }) =>
+        customConfig.some((entry) => isSameKeybindingRule(entry, match)),
+      );
+      for (const { replaceWith } of matchedDefaults) {
+        if (replaceWith) existingCommands.add(replaceWith.command);
+      }
       const missingDefaults: KeybindingRule[] = [];
       const shortcutConflictWarnings: Array<{
         defaultCommand: KeybindingRule["command"];
@@ -580,16 +584,6 @@ const make = Effect.gen(function* () {
         }
         missingDefaults.push(defaultRule);
       }
-      const matchedDefaults = pendingLateDefaults.filter(
-        ({ match, onlyStock }) =>
-          customConfig.some((entry) => isSameKeybindingRule(entry, match)) &&
-          !(
-            onlyStock &&
-            customConfig.some(
-              (entry) => entry.command === match.command && !isSameKeybindingRule(entry, match),
-            )
-          ),
-      );
       for (const { add } of matchedDefaults) {
         if (
           add &&
@@ -640,12 +634,15 @@ const make = Effect.gen(function* () {
       const replacements = matchedDefaults.filter(
         ({ add, replaceWith }) => replaceWith && (!add || defaultsToAppend.includes(add)),
       );
-      if (defaultsToAppend.length > 0 || replacements.length > 0) {
-        // With no issues every entry decoded, so the written-back raw entries line up by index.
-        const updatedConfig = customConfig.map(
-          (entry, index) =>
-            replacements.find((late) => isSameKeybindingRule(entry, late.match))?.replaceWith ??
-            runtimeConfig.entries[index],
+      if (
+        defaultsToAppend.length > 0 ||
+        replacements.length > 0 ||
+        retained.length !== runtimeConfig.keybindings.length
+      ) {
+        const updatedConfig = retained.map(
+          ({ rule, entry }) =>
+            replacements.find((late) => isSameKeybindingRule(rule, late.match))?.replaceWith ??
+            entry,
         );
         yield* writeConfigAtomically([...defaultsToAppend, ...updatedConfig]);
         yield* reloadAndEmitIfChanged;

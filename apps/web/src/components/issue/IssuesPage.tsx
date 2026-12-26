@@ -23,7 +23,9 @@ import type {
   IssueTrackerKind,
   IssueTrackerSummary,
 } from "@t3tools/contracts/issue";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
+import { useLayoutPane, useLayoutPaneFocusedRef } from "~/layout/layoutPaneContext";
+import { useLayoutPageLocation } from "~/layout/pageNavigation";
 import {
   ArrowDownUpIcon,
   AtSignIcon,
@@ -73,7 +75,12 @@ import {
 import { type MessageResolver, type Unresolved } from "~/i18n/messages";
 import { resolveFilterOptions } from "../pullRequest/pullRequestListOptions";
 import { IssueFiltersMenu } from "./IssueListFilterPickers";
-import { issueFilterProjects, issueListTargets, issueProjectKeys } from "./issuesSearch.logic";
+import {
+  issueFilterProjects,
+  issueListTargets,
+  issueProjectKeys,
+  issuesSearchFromUrl,
+} from "./issuesSearch.logic";
 import { ISSUE_SAVED_VIEWS } from "./issueSavedViews";
 import { SavedViewsMenu } from "~/components/SavedViewsMenu";
 import { PullRequestCompactFilterMenu } from "../pullRequest/PullRequestCompactFilterMenu";
@@ -81,7 +88,7 @@ import { PullRequestsUnavailableState } from "~/components/pullRequest/PullReque
 import { RightPanelTabs, type RightPanelTabsHandle } from "~/components/RightPanelTabs";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
-import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
+import { SettingsPaneHeader, SettingsTabNotch } from "../settings/SettingsTabNotch";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
 import { Button } from "~/components/ui/button";
 import { Separator } from "~/components/ui/separator";
@@ -218,8 +225,10 @@ function hostOptionsFor(
 export function IssuesPage() {
   const gt = useGT();
   const resolve = useMessages();
-  const navigate = useNavigate({ from: "/issues" });
-  const search = useSearch({ from: "/_chat/issues" });
+  const navigate = useNavigate();
+  const { visible, trailingEdge } = useLayoutPane();
+  const focusedRef = useLayoutPaneFocusedRef();
+  const search = issuesSearchFromUrl(useLayoutPageLocation().search);
   const { environments } = useEnvironments();
   const projects = useProjects();
   const issuesSupported = useIssuesSupported();
@@ -423,7 +432,7 @@ export function IssuesPage() {
       ...(merged.key ? { key: merged.key } : {}),
     };
     writeIssueListPreferences(issueListPreferences(next));
-    void navigate({ search: next, ...options });
+    void navigate({ to: "/issues", search: next, ...options });
   };
   // Typing must not add a history entry per character.
   const updateQuery = (q: string) => updateSearch({ q: q || undefined }, { replace: true });
@@ -521,6 +530,7 @@ export function IssuesPage() {
   const urlNamedIssueRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the URL-linked issue into the right panel store, hiding it when history clears the selection
   useEffect(() => {
+    if (!visible) return;
     const wasNamed = urlNamedIssueRef.current;
     urlNamedIssueRef.current = false;
     if (rightPanelRef === null) return;
@@ -543,6 +553,7 @@ export function IssuesPage() {
       key: search.key,
     });
   }, [
+    visible,
     rightPanelRef,
     search.tracker,
     search.scope,
@@ -583,7 +594,13 @@ export function IssuesPage() {
 
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const onRightPanelKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen() || panelSurface === null) return;
+    if (
+      !focusedRef.current ||
+      event.defaultPrevented ||
+      isCommandPaletteOpen() ||
+      panelSurface === null
+    )
+      return;
     const command = resolveShortcutCommand(event, keybindings, {
       context: getShortcutContext(),
     });
@@ -777,22 +794,27 @@ export function IssuesPage() {
   return (
     <SidebarInset
       {...workspaceAreaProps("issues", 1)}
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      className="h-full min-h-0 overflow-hidden overscroll-y-none"
     >
       <div className="relative flex min-h-0 flex-1">
-        <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
-          <WorkspacePageHeader
-            electron={isElectron}
-            reserveNativeControls={!rightPanelState.isOpen}
+        <div className="@container/issue-list pane-mobile-chrome flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+          <SettingsPaneHeader
+            transparent
+            trailingEdge={trailingEdge && !rightPanelState.isOpen}
             className="relative bg-background"
           >
-            <WorkspaceBreadcrumb ariaLabel={gt`Issues breadcrumb`}>
-              <WorkspaceBreadcrumbItem current>
-                <h1 className="truncate">
-                  <T context="page title, list of issues">Issues</T>
-                </h1>
-              </WorkspaceBreadcrumbItem>
-            </WorkspaceBreadcrumb>
+            <SettingsTabNotch
+              title={gt({ context: "page title, list of issues" })`Issues`}
+              icon={<IssueGlyph.issue aria-hidden className="size-3.5 shrink-0 text-foreground" />}
+            >
+              <WorkspaceBreadcrumb ariaLabel={gt`Issues breadcrumb`}>
+                <WorkspaceBreadcrumbItem current>
+                  <h1 className="truncate">
+                    <T context="page title, list of issues">Issues</T>
+                  </h1>
+                </WorkspaceBreadcrumbItem>
+              </WorkspaceBreadcrumb>
+            </SettingsTabNotch>
             <div className="min-w-0 flex-1" />
             <div
               className="flex items-center gap-1 [-webkit-app-region:no-drag]"
@@ -816,7 +838,7 @@ export function IssuesPage() {
                 onToggleRightPanel={toggleRightPanel}
               />
             </div>
-          </WorkspacePageHeader>
+          </SettingsPaneHeader>
 
           <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
             <WorkspacePageContainer width="expanded" className="min-h-full gap-4">

@@ -40,6 +40,7 @@ import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   useEffect,
@@ -77,6 +78,7 @@ import {
   isTerminalSplitVerticalShortcut,
   isTerminalToggleShortcut,
   isThreadNavigationShortcut,
+  resolveShortcutCommand,
   terminalDeleteShortcutData,
   terminalNavigationShortcutData,
 } from "../keybindings";
@@ -87,7 +89,8 @@ import {
 } from "../types";
 import { readLocalApi } from "~/localApi";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { confirmTerminalClose } from "~/lib/terminalCloseConfirm";
+import { confirmTerminalClose, isTerminalCloseConfirmPending } from "~/lib/terminalCloseConfirm";
+import { useLayoutPane, useLayoutPaneFocusedRef } from "../layout/layoutPaneContext";
 import { useClientSettings } from "../hooks/useSettings";
 import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
@@ -515,7 +518,7 @@ interface TerminalViewportProps {
   runtimeEnv?: Record<string, string>;
   providerInstanceId?: ProviderInstanceId;
   onSessionExited: () => void;
-  onAddTerminalContext?: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext?: ((selection: TerminalContextSelection) => void) | undefined;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
   visible: boolean;
@@ -562,6 +565,8 @@ function TerminalSessionViewport({
   const autoFocusedRef = useRef(false);
   const terminalRef = useRef<GhosttyTerminalSurface | null>(null);
   const visibleRef = useRef(visible);
+  const { focused } = useLayoutPane();
+  const paneFocusedRef = useLayoutPaneFocusedRef();
   const environmentId = threadRef.environmentId;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const hasTerminalWriteAccess = useEffectEvent(() =>
@@ -772,9 +777,9 @@ function TerminalSessionViewport({
   useLayoutEffect(() => {
     visibleRef.current = visible;
     terminalRef.current?.setVisible(visible);
-    // A request made while this viewport was hidden could not focus it.
-    if (visible) consumePendingTerminalFocus(threadRef, terminalId);
-  }, [terminalId, threadRef, visible]);
+    // Another visible pane may have owned the keyboard when the request arrived.
+    if (visible && focused) consumePendingTerminalFocus(threadRef, terminalId);
+  }, [focused, terminalId, threadRef, visible]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies font family and size changes to the live Ghostty terminal surface
   useEffect(() => {
@@ -925,7 +930,7 @@ function TerminalSessionViewport({
         if (current?.clipboardText !== clipboardText) return;
         handleAddTerminalContext(current.selection);
         terminalRef.current?.clearSelection();
-        terminalRef.current?.focus();
+        if (paneFocusedRef.current && visibleRef.current) terminalRef.current?.focus();
       };
 
       const reportIfCurrent = (requestId: number, error: unknown, fallback: string) => {
@@ -937,7 +942,11 @@ function TerminalSessionViewport({
       };
 
       const focusIfCurrent = (requestId: number) => {
-        if (requestId === selectionActionRequestIdRef.current) {
+        if (
+          requestId === selectionActionRequestIdRef.current &&
+          paneFocusedRef.current &&
+          visibleRef.current
+        ) {
           terminalRef.current?.focus();
         }
       };
@@ -1183,6 +1192,7 @@ function TerminalSessionViewport({
       };
 
       function handleBeforeKey(event: KeyboardEvent): boolean {
+        if (!paneFocusedRef.current || !visibleRef.current) return false;
         const currentKeybindings = readKeybindings();
         const options = { context: { ...readThreadShortcutContext(), terminalFocus: true } };
         if (preventTerminalCloseShortcut(event, currentKeybindings)) {
@@ -1323,6 +1333,7 @@ function TerminalSessionViewport({
       // Focusing can synchronously emit input through onData.
       if (
         hasTerminalWriteAccess() &&
+        paneFocusedRef.current &&
         visibleRef.current &&
         mount.contains(mount.ownerDocument.activeElement)
       ) {
@@ -1366,11 +1377,11 @@ function TerminalSessionViewport({
       cancelled = true;
       const hadFocus = mount.contains(mount.ownerDocument.activeElement);
       teardown?.();
-      if (hasTerminalWriteAccess() && hadFocus && mount.isConnected) {
+      if (hasTerminalWriteAccess() && paneFocusedRef.current && hadFocus && mount.isConnected) {
         mount.focus({ preventScroll: true });
       }
     };
-  }, [cwd, environmentId, terminalId, terminalSessionAtom, threadId]);
+  }, [cwd, environmentId, paneFocusedRef, terminalId, terminalSessionAtom, threadId]);
 
   const attachContainer = (mount: HTMLDivElement) => {
     containerRef.current = mount;
@@ -1379,7 +1390,7 @@ function TerminalSessionViewport({
         mount,
         surface: terminalRef.current,
         canOperate: readEnvironmentScope(environmentId, AuthTerminalOperateScope),
-        visible: visibleRef.current,
+        visible: visible && visibleRef.current && focused && paneFocusedRef.current,
       });
     // Once per viewport: a re-attached ref (a fresh callback identity) must not
     // pull focus back on every render of a chatty terminal. As a request, it
@@ -1438,7 +1449,7 @@ function TerminalSessionViewport({
     // A selected match would turn the next Ctrl+C into a copy.
     if (find.active >= 0) terminal?.clearSelection();
     setFind((current) => ({ ...current, open: false, query: "", matches: [], active: -1 }));
-    terminal?.focus();
+    if (paneFocusedRef.current && visibleRef.current) terminal?.focus();
   };
   const findTotal = find.matches.length;
 
@@ -1448,7 +1459,7 @@ function TerminalSessionViewport({
       onKeyDown={(event) => {
         const native = event.nativeEvent;
         if (event.defaultPrevented || native.isComposing || native.keyCode === 229) return;
-        if (!isTerminalFindShortcut(native)) return;
+        if (!paneFocusedRef.current || !visible || !isTerminalFindShortcut(native)) return;
         event.preventDefault();
         event.stopPropagation();
         showFind();
@@ -1479,7 +1490,7 @@ function TerminalSessionViewport({
 }
 
 interface ThreadTerminalDrawerProps {
-  mode?: "drawer" | "panel";
+  mode?: "drawer" | "panel" | "pane";
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
   cwd: string;
@@ -1505,7 +1516,7 @@ interface ThreadTerminalDrawerProps {
   onActiveTerminalChange: (terminalId: string) => void;
   onCloseTerminal: (terminalId: string, threadRef?: ScopedThreadRef) => void;
   onHeightChange: (height: number) => void;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext: ((selection: TerminalContextSelection) => void) | undefined;
   keybindings: ResolvedKeybindingsConfig;
   terminalLabelsById?: ReadonlyMap<string, string>;
   terminalLaunchLocationsById?: ReadonlyMap<string, TerminalLaunchLocation>;
@@ -1590,7 +1601,7 @@ function TerminalSplitPanes({
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
   threadId: ThreadId;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext: ((selection: TerminalContextSelection) => void) | undefined;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
 }) {
@@ -1789,8 +1800,10 @@ export default function ThreadTerminalDrawer({
   const gt = useGT();
   const messages = useMessages();
   const canOperateTerminal = useEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope);
+  const paneFocusedRef = useLayoutPaneFocusedRef();
   const terminalArea = workspaceAreaProps("terminal", 5, gt`Terminal`);
   const isPanel = mode === "panel";
+  const fillsPane = mode !== "drawer";
   const [advancedTypography] = useLocalStorage(
     TYPOGRAPHY_ADVANCED_STORAGE_KEY,
     false,
@@ -1999,6 +2012,55 @@ export default function ThreadTerminalDrawer({
     });
   };
 
+  // A detached terminal has no focused ChatView to handle its shortcuts.
+  // Route them to this surface, even if its thread has a different panel open.
+  const handleSurfaceShortcut = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const native = event.nativeEvent;
+    if (
+      !visible ||
+      !paneFocusedRef.current ||
+      !canOperateTerminal ||
+      event.defaultPrevented ||
+      native.isComposing ||
+      native.keyCode === 229 ||
+      !event.currentTarget.closest("[data-layout-surface]") ||
+      !event.currentTarget.contains(view.document.activeElement)
+    )
+      return;
+    const command = resolveShortcutCommand(native, keybindings, {
+      context: { ...threadShortcutContext(threadRef), terminalFocus: true },
+    });
+    switch (command) {
+      case "terminal.split":
+        onSplitTerminalAction();
+        break;
+      case "terminal.splitVertical":
+        onSplitTerminalVerticalAction();
+        break;
+      case "terminal.new":
+        onNewTerminalAction();
+        break;
+      case "terminal.close":
+        if (resolvedActiveTerminalId && !event.repeat && !isTerminalCloseConfirmPending(view)) {
+          confirmCloseTerminal(resolvedActiveTerminalId);
+        }
+        break;
+      case "terminal.previous":
+      case "terminal.next": {
+        const ids = resolvedTerminalGroups.flatMap((group) => group.terminalIds);
+        const index = ids.indexOf(resolvedActiveTerminalId);
+        const offset = command === "terminal.next" ? 1 : -1;
+        const next = ids[(index + offset + ids.length) % ids.length];
+        if (next !== undefined) onActiveTerminalChange(next);
+        break;
+      }
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   const handleResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -2076,7 +2138,7 @@ export default function ThreadTerminalDrawer({
     }
     // The column and window may have resized while the drawer was hidden and
     // not listening, so measure before the first visible paint.
-    const column = isPanel ? null : chatColumnOf(drawerRef.current);
+    const column = fillsPane ? null : chatColumnOf(drawerRef.current);
     const onWindowResize = () => updateDrawerLayout(column, "window");
     onWindowResize();
     const header = column?.querySelector<HTMLElement>("[data-chat-header]");
@@ -2090,9 +2152,9 @@ export default function ThreadTerminalDrawer({
       stopObserving?.();
       view.removeEventListener("resize", onWindowResize);
     };
-  }, [isPanel, visible, view]);
+  }, [fillsPane, visible, view]);
 
-  const resizeHandle = isPanel ? null : (
+  const resizeHandle = fillsPane ? null : (
     <div
       className="absolute inset-x-0 top-0 z-20 h-1.5 cursor-row-resize touch-none any-pointer-coarse:h-4"
       onPointerDown={handleResizePointerDown}
@@ -2105,7 +2167,7 @@ export default function ThreadTerminalDrawer({
 
   const drawerClassName = cn(
     "relative flex min-w-0 flex-col overflow-hidden bg-background",
-    isPanel ? "h-full flex-1" : "z-45 shrink-0 border-t border-foreground/17",
+    fillsPane ? "h-full flex-1" : "z-45 shrink-0 border-t border-foreground/17",
   );
 
   if (normalizedTerminalIds.length === 0) {
@@ -2114,9 +2176,12 @@ export default function ThreadTerminalDrawer({
         ref={drawerRef}
         {...(!isPanel && visible ? terminalArea : {})}
         data-thread-terminal-drawer
+        onKeyDownCapture={handleSurfaceShortcut}
         data-terminal-owner={isPanel ? "right-panel" : "drawer"}
         className={drawerClassName}
-        style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+        style={
+          fillsPane ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }
+        }
       >
         {resizeHandle}
         {hideTerminalButton && (
@@ -2144,9 +2209,10 @@ export default function ThreadTerminalDrawer({
       ref={drawerRef}
       {...(!isPanel && visible ? terminalArea : {})}
       data-thread-terminal-drawer
+      onKeyDownCapture={handleSurfaceShortcut}
       data-terminal-owner={isPanel ? "right-panel" : "drawer"}
       className={drawerClassName}
-      style={isPanel ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
+      style={fillsPane ? undefined : { height: `var(${DRAG_HEIGHT_PROPERTY}, ${drawerHeight}px)` }}
     >
       {resizeHandle}
 

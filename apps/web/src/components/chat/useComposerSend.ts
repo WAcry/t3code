@@ -77,6 +77,8 @@ import {
 } from "@t3tools/shared/composerContextClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { planAdvanceToNextThread } from "../../advanceToNextThread";
+import { findLayoutChatForThread } from "../../layout/layoutModel";
+import { useLayoutStore } from "../../layout/layoutStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -237,6 +239,7 @@ type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 interface ComposerSendInput {
   readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
+  readonly layoutTabId: string | null;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly draftId: DraftId | null;
@@ -344,6 +347,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const m = useStableCallback(useMessages());
   const {
     environmentId,
+    layoutTabId,
     routeThreadKey,
     currentRouteThreadKeyRef,
     draftId,
@@ -1508,6 +1512,16 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         return;
       }
+    }
+    // While attachments were preparing, another chat may have reused this ghost tab's id.
+    if (layoutTabId !== null) {
+      const store = useLayoutStore.getState();
+      const chat = findLayoutChatForThread(
+        store.layout,
+        scopeThreadRef(environmentId, threadIdForSend),
+        draftId,
+      );
+      if (chat?.tab.id === layoutTabId) store.keepTab(layoutTabId);
     }
     if (sendQueuesBehindSetup) {
       setSetupQueueSendThreadKey(activeThreadKey);

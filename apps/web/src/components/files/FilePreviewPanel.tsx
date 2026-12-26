@@ -207,7 +207,7 @@ interface FilePreviewPanelProps {
   threadRef: ScopedThreadRef;
   /** Shown over the chat to read one file: Markdown opens rendered and the explorer closed. */
   dialog?: boolean;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  composerDraftTarget: ScopedThreadRef | DraftId | undefined;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -1051,7 +1051,7 @@ interface EditableFileSurfaceProps {
   projectId?: ProjectId | undefined;
   cwd: string;
   relativePath: string;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  composerDraftTarget: ScopedThreadRef | DraftId | undefined;
   contents: string;
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
@@ -1086,8 +1086,10 @@ function EditableFileSurface({
   const messages = useMessages();
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
-  const reviewComments = useComposerDraftStore(
-    (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
+  const reviewComments = useComposerDraftStore((store) =>
+    composerDraftTarget
+      ? (store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS)
+      : EMPTY_REVIEW_COMMENTS,
   );
   const promptCommentIds = new Set(reviewComments.map((comment) => comment.id));
   const [lineAnnotations, setLineAnnotations] = useState<FileCommentLineAnnotation[]>(() =>
@@ -1175,7 +1177,7 @@ function EditableFileSurface({
     setEditedContents(nextContents);
     setProjectFileQueryData(environmentId, cwd, relativePath, nextContents, contents);
     changeFileSaveSession(saveTarget, nextContents);
-    if (!nextLineAnnotations) return;
+    if (!nextLineAnnotations || !composerDraftTarget) return;
     const remapped = remapFileCommentAnnotations(nextLineAnnotations);
     // The editor hands back the array it was given until an edit moves an annotation.
     setLineAnnotations((current) => (current === nextLineAnnotations ? current : remapped));
@@ -1199,7 +1201,7 @@ function EditableFileSurface({
 
   const removeAnnotationEntry = (entryId: string) => {
     setSelectedRange(null);
-    removeReviewComment(composerDraftTarget, entryId);
+    if (composerDraftTarget) removeReviewComment(composerDraftTarget, entryId);
     setLineAnnotations((current) => {
       return current.flatMap((annotation) => {
         const entries = annotation.metadata.entries.filter((entry) => entry.id !== entryId);
@@ -1216,7 +1218,7 @@ function EditableFileSurface({
     const entry = lineAnnotations
       .flatMap((annotation) => annotation.metadata.entries)
       .find((candidate) => candidate.id === entryId);
-    if (entry) {
+    if (entry && composerDraftTarget) {
       addReviewComment(
         composerDraftTarget,
         buildFileReviewComment({
@@ -1258,7 +1260,7 @@ function EditableFileSurface({
     const entry = lineAnnotations
       .flatMap((annotation) => annotation.metadata.entries)
       .find((candidate) => candidate.id === entryId);
-    if (entry) {
+    if (entry && composerDraftTarget) {
       addReviewComment(
         composerDraftTarget,
         buildFileReviewComment({
@@ -1285,6 +1287,7 @@ function EditableFileSurface({
   };
 
   const beginComment = (range: SelectedLineRange) => {
+    if (!composerDraftTarget) return;
     editorRef.current?.setSelections([]);
     editorRef.current?.blur();
     clearFileEditorNativeSelection(surfaceRef.current);
@@ -1369,6 +1372,7 @@ function EditableFileSurface({
     return placement ? { range, placement } : null;
   };
   const quoteSelectedRange = ({ startLine, endLine }: FileLineSelectionRange) => {
+    if (!composerDraftTarget) return;
     addReviewComment(
       composerDraftTarget,
       buildFileReviewComment({
@@ -1431,7 +1435,7 @@ function EditableFileSurface({
             onEditChange={handleEditChange}
             options={{
               disableFileHeader: true,
-              enableGutterUtility: !hasOpenCommentForm,
+              enableGutterUtility: composerDraftTarget !== undefined && !hasOpenCommentForm,
               enableLineSelection: !hasOpenCommentForm,
               onGutterUtilityClick: setSelectedRange,
               onLineSelectionChange: setSelectedRange,
@@ -1493,7 +1497,7 @@ function EditableFileSurface({
         </Virtualizer>
         <FileSelectionToolbar
           container={scrollContainer}
-          disabled={hasOpenCommentForm}
+          disabled={!composerDraftTarget || hasOpenCommentForm}
           resetKey={`${externalFile.cacheKey}:${selectionDismissRevision}`}
           watchKeyboard
           toolbarElementRef={toolbarElementRef}
@@ -1625,9 +1629,10 @@ function FilePreviewPanelContent({
   });
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
-  const draft = typeof composerDraftTarget === "string";
+  const draft = typeof composerDraftTarget !== "object";
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const quoteReadOnlySelection = (filePath: string, selection: ReadOnlySourceQuoteSelection) => {
+    if (!composerDraftTarget) return;
     addReviewComment(
       composerDraftTarget,
       buildFileReviewComment({
@@ -2357,7 +2362,12 @@ function FilePreviewPanelContent({
               revealLine={revealLine}
               revealRequestId={revealRequestId}
               wordWrap={wordWrap}
-              onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+              {...(composerDraftTarget
+                ? {
+                    onQuoteSelection: (selection) =>
+                      quoteReadOnlySelection(relativePath, selection),
+                  }
+                : {})}
             />
           ) : relativePath &&
             absolutePath &&
@@ -2453,7 +2463,12 @@ function FilePreviewPanelContent({
                 text={file.data.contents}
                 onPostRender={fileLineReveal("codeView")}
                 wordWrap={wordWrap}
-                onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+                {...(composerDraftTarget
+                  ? {
+                      onQuoteSelection: (selection) =>
+                        quoteReadOnlySelection(relativePath, selection),
+                    }
+                  : {})}
               />
             ) : (
               <DiffWorkerPoolProvider>

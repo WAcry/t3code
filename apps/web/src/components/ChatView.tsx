@@ -12,7 +12,7 @@ import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
 } from "./chat/runtimeModeConfig";
-import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { isReturnedSurfaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
@@ -61,6 +61,7 @@ import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnviron
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import {
+  ThreadChatBridgeHost,
   ThreadDetailsPanelHost,
   ThreadFilePreviewDialogHost,
   ThreadRightPanelSurfaceContent,
@@ -192,7 +193,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { DeferredChatContext } from "../layout/chatRenderGate";
+import { useLayoutPane, useLayoutPaneFocusedRef } from "../layout/layoutPaneContext";
+import {
+  ChatPaneHeader,
+  ChatPaneHeaderControls,
+  useHeaderControlsInset,
+} from "./chat/ChatPaneHeader";
+import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -464,7 +472,6 @@ import {
   hasCompactableConversation,
 } from "./ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useComposerHandleContext } from "../composerHandleContext";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import {
@@ -733,8 +740,13 @@ export default function ChatView(props: ChatViewProps) {
     selectPendingRequests,
   );
   const promptRef = useRef("");
-  const localComposerRef = useRef<ChatComposerHandle | null>(null);
-  const composerRef = useComposerHandleContext() ?? localComposerRef;
+  const composerRef = useRef<ChatComposerHandle | null>(null);
+  const layoutPane = useLayoutPane();
+  const layoutPaneFocusedRef = useLayoutPaneFocusedRef();
+  const ownsThread = layoutPane.focused || layoutPane.related;
+  const companionPanes = layoutPane.tabId !== null && !poppedOut && !embedded;
+  const [headerControlsInset, measureHeaderControls] = useHeaderControlsInset();
+  const hiddenThread = use(HiddenThreadContext);
   const queuedRunEdit = useQueuedRunEdit({
     environmentId,
     routeThreadRef,
@@ -873,7 +885,7 @@ export default function ChatView(props: ChatViewProps) {
       : null
   ) as AssistantCitationRequest | null;
   useSideChatCitationReveal(
-    embedded || poppedOut ? null : routeThreadRef,
+    embedded || poppedOut || !layoutPane.focused ? null : routeThreadRef,
     locationCitation,
     citationActivation,
   );
@@ -1338,7 +1350,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
+  // Companion surfaces have their own pane and lifecycle. A pop-out still owns its drawer.
+  const rightPanelOpen = !companionPanes && rightPanelState.isOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
@@ -1982,6 +1995,17 @@ export default function ChatView(props: ChatViewProps) {
   );
   const displayedTimelineKey = activeThreadKey ?? routeThreadKey;
   const displayedThreadRef = parseScopedThreadKey(displayedTimelineKey);
+  const deferredChat = use(DeferredChatContext);
+  const [timelineInstance, setTimelineInstance] = useState({
+    threadKey: displayedTimelineKey,
+    revision: 0,
+  });
+  if (timelineInstance.threadKey !== displayedTimelineKey) {
+    setTimelineInstance({
+      threadKey: displayedTimelineKey,
+      revision: timelineInstance.revision + (deferredChat ? 1 : 0),
+    });
+  }
   const {
     worktreeSetup,
     isPreparingWorktree,
@@ -2082,7 +2106,7 @@ export default function ChatView(props: ChatViewProps) {
     remoteOpenMode: remoteOpenState.mode,
   });
   useOpenFavoriteEditorShortcut({
-    enabled: showOpenInPicker && !backgroundThread,
+    enabled: showOpenInPicker && !backgroundThread && ownsThread,
     environmentId: openInEnvironmentId,
     keybindings,
     availableEditors,
@@ -2252,7 +2276,7 @@ export default function ChatView(props: ChatViewProps) {
   });
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
-    useComposerFocus(composerRef);
+    useComposerFocus(composerRef, layoutPaneFocusedRef);
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
   const onInterrupt = async () => {
@@ -2276,8 +2300,11 @@ export default function ChatView(props: ChatViewProps) {
   const onInterruptStable = useStableCallback(onInterrupt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
-    () => (embedded || poppedOut ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
-    [embedded, poppedOut, focusComposerStable],
+    () =>
+      embedded || poppedOut || !layoutPane.focused
+        ? undefined
+        : subscribeSnapShotComposerFocus(focusComposerStable),
+    [embedded, poppedOut, layoutPane.focused, focusComposerStable],
   );
   const insertArtifactTemplate = (template: CodexArtifactTemplate) => {
     const composer = composerRef.current;
@@ -2634,12 +2661,24 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const focusOpenedThreadComposer = useStableCallback(() => {
+    if (layoutPane.tabId !== null) {
+      // Moving between panes keeps the header, timeline or composer the user entered.
+      if (isReturnedSurfaceFocus()) return;
+      const area = ownerDocument.activeElement?.closest<HTMLElement>("[data-workspace-area]");
+      if (
+        area?.closest<HTMLElement>("[data-layout-tab-id]")?.dataset.layoutTabId === layoutPane.tabId
+      )
+        return;
+    }
+    focusComposerStable();
+  });
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    !embedded && layoutPane.focused && !backgroundThread,
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    isCoarsePointer ? ignoreComposerFocus : focusOpenedThreadComposer,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
@@ -2660,6 +2699,7 @@ export default function ChatView(props: ChatViewProps) {
       focusedOnBlur = doc.activeElement;
     };
     const onWindowFocus = () => {
+      if (!layoutPaneFocusedRef.current) return;
       if (frame !== null) window.cancelAnimationFrame(frame);
       // Wait an extra frame after window focus so the composer treats focus as an expansion request.
       frame = window.requestAnimationFrame(() => {
@@ -2693,6 +2733,7 @@ export default function ChatView(props: ChatViewProps) {
     isCoarsePointer,
     isMobileViewport,
     terminalUiState.terminalOpen,
+    layoutPaneFocusedRef,
     view,
   ]);
 
@@ -2923,6 +2964,8 @@ export default function ChatView(props: ChatViewProps) {
     toggleThreadPanelStable,
     shortcuts: rightPanelShortcuts,
   } = useRightPanelActions({
+    canOperateTerminal,
+    addTerminalSurface: addTerminalSurfaceStable,
     activeThreadRef,
     activeProject,
     activeRightPanelSurface,
@@ -3482,7 +3525,7 @@ export default function ChatView(props: ChatViewProps) {
   // main window, so they are the main chat's.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to desktop bridge menu actions that toggle or close the right panel
   useEffect(() => {
-    if (embedded || backgroundThread || poppedOut) return;
+    if (embedded || backgroundThread || poppedOut || !ownsThread) return;
     return window.desktopBridge?.onMenuAction((action) => {
       if (action === "rightPanel.toggle") toggleRightPanelStable();
       else if (action === "rightPanel.toggleMaximized") toggleRightPanelMaximizedStable();
@@ -3494,6 +3537,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [
     embedded,
     backgroundThread,
+    ownsThread,
     poppedOut,
     toggleRightPanelStable,
     toggleRightPanelMaximizedStable,
@@ -3501,7 +3545,10 @@ export default function ChatView(props: ChatViewProps) {
     copyActiveThreadReferenceStable,
   ]);
 
-  usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
+  usePasteToFocusComposer(
+    embedded || !layoutPane.focused || backgroundThread ? null : activeThreadId,
+    composerRef,
+  );
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
@@ -3660,6 +3707,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
+    layoutTabId: companionPanes ? layoutPane.tabId : null,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
     currentRouteThreadKeyRef,
@@ -3904,10 +3952,7 @@ export default function ChatView(props: ChatViewProps) {
     void onComposerSendStable();
   };
   const resendAfterWorkLocallyStable = useStableCallback(resendAfterWorkLocally);
-  const workLocallyResendReady =
-    workLocallyResendDraftId !== null &&
-    workLocallyResendDraftId === draftId &&
-    isLocalDraftThread &&
+  const chatSendReady =
     !isSendBusy &&
     !isRevertingCheckpoint &&
     !threadDetailLoading &&
@@ -3916,6 +3961,11 @@ export default function ChatView(props: ChatViewProps) {
     !activeEnvironmentUnavailable &&
     !activePendingUserInput &&
     !feedbackUploading;
+  const workLocallyResendReady =
+    workLocallyResendDraftId !== null &&
+    workLocallyResendDraftId === draftId &&
+    isLocalDraftThread &&
+    chatSendReady;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switches the draft to local mode, then resends the waiting message once sending is idle
   useEffect(() => {
     if (
@@ -4139,7 +4189,7 @@ export default function ChatView(props: ChatViewProps) {
     threadPanelPopoverHandle,
     threadPanelShortcutLabel: shortcutLabelForCommand(keybindings, "threadPanel.toggle"),
     rightPanelAvailable: activeProject !== null,
-    rightPanelOpen,
+    rightPanelOpen: rightPanelState.isOpen,
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
@@ -4184,6 +4234,33 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
+  const chatHeader = (
+    <ChatHeader
+      activeThreadEnvironmentId={activeThread.environmentId}
+      activeThreadId={activeThread.id}
+      isServerThread={isServerThread}
+      activeThreadTitle={activeThread.title}
+      activeThreadLinkOrigin={
+        activeThreadShell?.linkOrigin == null
+          ? null
+          : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
+      }
+      activeProject={activeProject ?? null}
+      originTitle={originLink?.title ?? null}
+      originDescription={originLink?.description ?? null}
+      onOpenOrigin={openOriginStable}
+      originThreadEnvironmentId={originRef?.environmentId}
+      originThreadId={originRef?.threadId}
+      rightPanelOpen={inlineRightPanelOwnsTitleBar}
+      trailingInset={companionPanes ? headerControlsInset : null}
+      // A pop-out is pinned to its thread, so its project is a label there.
+      {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+      {...(activeDraftLogicalProjectKey
+        ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+        : {})}
+      {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+    />
+  );
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4208,7 +4285,17 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
+        {embedded ? null : companionPanes ? (
+          <ChatPaneHeader
+            ref={threadPanelPopoverAnchorRef}
+            reserveNativeControlsInset={reserveTitleBarControlInset}
+          >
+            <ChatPaneHeaderControls measureRef={measureHeaderControls}>
+              {panelToggleControls}
+            </ChatPaneHeaderControls>
+            {chatHeader}
+          </ChatPaneHeader>
+        ) : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -4233,30 +4320,7 @@ export default function ChatView(props: ChatViewProps) {
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            <ChatHeader
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
-              activeThreadLinkOrigin={
-                activeThreadShell?.linkOrigin == null
-                  ? null
-                  : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
-              }
-              activeProject={activeProject ?? null}
-              originTitle={originLink?.title ?? null}
-              originDescription={originLink?.description ?? null}
-              onOpenOrigin={openOriginStable}
-              originThreadEnvironmentId={originRef?.environmentId}
-              originThreadId={originRef?.threadId}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              // A pop-out is pinned to its thread, so its project is a label there.
-              {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-              {...(activeDraftLogicalProjectKey
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-            />
+            {chatHeader}
           </header>
         )}
 
@@ -4313,6 +4377,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
+                  key={timelineInstance.revision}
                   turnNavigationRef={turnNavigationRef}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
@@ -4905,7 +4970,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || companionPanes ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
@@ -5034,10 +5099,24 @@ export default function ChatView(props: ChatViewProps) {
           filesHead={filesHead}
         />
       )}
-      {embedded || backgroundThread || poppedOut ? null : (
+      {companionPanes && activeThreadRef ? (
+        <ThreadChatBridgeHost
+          threadRef={activeThreadRef}
+          workspace={threadWorkspace}
+          filesHead={filesHead}
+          bridge={{
+            sendReady: chatSendReady,
+            sendAnnotation: sendPreviewAnnotationStable,
+            addTerminalContext: addTerminalContextToDraftStable,
+            terminalLaunchContext: activeTerminalLaunchContext ?? null,
+            attachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
+          }}
+        />
+      ) : null}
+      {embedded || backgroundThread || poppedOut || !layoutPane.focused ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
-      <ThreadVisitWatermark threadRef={routeThreadRef} />
+      {hiddenThread ? null : <ThreadVisitWatermark threadRef={routeThreadRef} />}
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}

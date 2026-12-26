@@ -3,7 +3,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { Plug2Icon, SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { isElectron } from "~/env";
+import { useLayoutPane, useLayoutPaneFocusedRef } from "~/layout/layoutPaneContext";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { RefreshIcon } from "../ui/refresh-icon";
@@ -13,7 +13,8 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { SettingsPaneHeader, SettingsTabNotch } from "../settings/SettingsTabNotch";
+import { PullRequestGlyph } from "./pullRequestIcons";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { PullRequestCompactFilterMenu } from "./PullRequestCompactFilterMenu";
 import type { PullRequestFilterOption } from "./PullRequestListFilters";
@@ -123,6 +124,8 @@ export function PullRequestsColumn({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const focusedRef = useLayoutPaneFocusedRef();
+  const { trailingEdge } = useLayoutPane();
   const contentArea = workspaceAreaProps("pull-requests", 1, gt`Pull requests`);
   const markerRef = useRef<HTMLDivElement | null>(null);
   const [condensed, setCondensed] = useState(false);
@@ -148,7 +151,7 @@ export function PullRequestsColumn({
   useEffect(() => {
     if (maximizedAway) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (!focusedRef.current || event.defaultPrevented) return;
       if (!isPullRequestSearchShortcut(event)) return;
       if (event.target instanceof Element && event.target.closest(FIND_BLOCKER_SELECTOR)) return;
       event.preventDefault();
@@ -160,75 +163,85 @@ export function PullRequestsColumn({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [condensed, maximizedAway]);
+  }, [condensed, focusedRef, maximizedAway]);
   if (!condensed && searchOpen) setSearchOpen(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus to the in-flow search when the topbar search it was typed in unmounts
   useEffect(() => {
-    if (condensed) return;
+    if (condensed || !focusedRef.current) return;
     if (!topbarSearchFocusedRef.current) return;
     topbarSearchFocusedRef.current = false;
     const input = inFlowSearchRef.current?.querySelector("input");
     if (!input) return;
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
-  }, [condensed]);
+  }, [condensed, focusedRef]);
 
   return (
     <div
       {...contentArea}
       inert={maximizedAway}
       className={cn(
-        "@container/pr-list flex min-h-0 min-w-0 flex-col overflow-x-hidden bg-background",
+        "@container/pr-list pane-mobile-chrome flex min-h-0 min-w-0 flex-col overflow-x-hidden bg-background",
         maximizedAway ? "w-0 flex-none" : "flex-1",
       )}
     >
-      <WorkspacePageHeader
-        electron={isElectron}
-        reserveNativeControls={!rightPanelOpen}
+      <SettingsPaneHeader
+        transparent
+        trailingEdge={trailingEdge && !rightPanelOpen}
         className="relative bg-background"
       >
         {titlebarControls}
-        {condensed ? (
-          <WorkspaceBreadcrumb ariaLabel={gt`Pull request scope`} className="overflow-hidden">
-            <WorkspaceBreadcrumbItem current className={cn(searchExpanded && "sr-only")}>
-              <h1 className="truncate">
-                <T>Pull requests</T>
-              </h1>
-            </WorkspaceBreadcrumbItem>
-            {searchExpanded ? null : <WorkspaceBreadcrumbSeparator />}
-            <WorkspaceBreadcrumbItem className="shrink gap-1.5">
-              <PullRequestCompactFilterMenu
-                label={gt`Filter by state`}
-                value={state}
-                options={resolveFilterOptions(STATE_TABS, resolve)}
-                onChange={onState}
-                className="shrink-0"
-              />
-              <PullRequestCompactFilterMenu
-                label={gt`Filter by involvement`}
-                value={involvement}
-                options={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
-                onChange={onInvolvement}
-              />
-              {hostMenuOptions.length > 2 ? (
+        <SettingsTabNotch
+          title={gt`Pull requests`}
+          icon={
+            <PullRequestGlyph.pullRequest
+              aria-hidden
+              className="size-3.5 shrink-0 text-foreground"
+            />
+          }
+        >
+          {condensed ? (
+            <WorkspaceBreadcrumb ariaLabel={gt`Pull request scope`} className="overflow-hidden">
+              <WorkspaceBreadcrumbItem current className={cn(searchExpanded && "sr-only")}>
+                <h1 className="truncate">
+                  <T>Pull requests</T>
+                </h1>
+              </WorkspaceBreadcrumbItem>
+              {searchExpanded ? null : <WorkspaceBreadcrumbSeparator />}
+              <WorkspaceBreadcrumbItem className="shrink gap-1.5">
                 <PullRequestCompactFilterMenu
-                  label={gt`Filter by host`}
-                  value={host ?? ""}
-                  options={hostMenuOptions}
-                  onChange={(next) => onHost(next === "" ? undefined : next)}
+                  label={gt`Filter by state`}
+                  value={state}
+                  options={resolveFilterOptions(STATE_TABS, resolve)}
+                  onChange={onState}
+                  className="shrink-0"
                 />
-              ) : null}
-            </WorkspaceBreadcrumbItem>
-          </WorkspaceBreadcrumb>
-        ) : (
-          <WorkspaceBreadcrumb ariaLabel={gt`Pull requests breadcrumb`}>
-            <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">
-                <T>Pull requests</T>
-              </h1>
-            </WorkspaceBreadcrumbItem>
-          </WorkspaceBreadcrumb>
-        )}
+                <PullRequestCompactFilterMenu
+                  label={gt`Filter by involvement`}
+                  value={involvement}
+                  options={resolveFilterOptions(INVOLVEMENT_TABS, resolve)}
+                  onChange={onInvolvement}
+                />
+                {hostMenuOptions.length > 2 ? (
+                  <PullRequestCompactFilterMenu
+                    label={gt`Filter by host`}
+                    value={host ?? ""}
+                    options={hostMenuOptions}
+                    onChange={(next) => onHost(next === "" ? undefined : next)}
+                  />
+                ) : null}
+              </WorkspaceBreadcrumbItem>
+            </WorkspaceBreadcrumb>
+          ) : (
+            <WorkspaceBreadcrumb ariaLabel={gt`Pull requests breadcrumb`}>
+              <WorkspaceBreadcrumbItem current>
+                <h1 className="truncate">
+                  <T>Pull requests</T>
+                </h1>
+              </WorkspaceBreadcrumbItem>
+            </WorkspaceBreadcrumb>
+          )}
+        </SettingsTabNotch>
         <div className="min-w-0 flex-1" />
         {condensed ? (
           <div ref={topbarSearchRef} className="flex shrink items-center gap-1.5">
@@ -245,7 +258,7 @@ export function PullRequestsColumn({
           </div>
         ) : null}
         {rightPanelControl}
-      </WorkspacePageHeader>
+      </SettingsPaneHeader>
 
       <div
         ref={scrollRef}

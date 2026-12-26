@@ -24,6 +24,7 @@ import {
   shiftedBracketKey,
   shortcutKeyFromEvent as sharedShortcutKeyFromEvent,
 } from "@t3tools/shared/keybindings";
+import { evaluateWhenNode } from "@t3tools/shared/keybindingMatching";
 import { isElectron } from "./env";
 import { isEditableFocused } from "./lib/editableFocus";
 import { projectScriptIdFromCommand } from "./projectScripts";
@@ -55,6 +56,7 @@ export interface ShortcutMatchContext {
   previewOpen: boolean;
   isWeb: boolean;
   isDesktop: boolean;
+  isMac?: boolean;
   editableFocus?: boolean;
   [key: string]: boolean;
 }
@@ -97,21 +99,6 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     isMac: isMacPlatform(resolvePlatform(options)),
     ...options?.context,
   };
-}
-
-function evaluateWhenNode(node: KeybindingWhenNode, context: ShortcutMatchContext): boolean {
-  switch (node.type) {
-    case "identifier":
-      if (node.name === "true") return true;
-      if (node.name === "false") return false;
-      return Object.hasOwn(context, node.name) && Boolean(context[node.name]);
-    case "not":
-      return !evaluateWhenNode(node.node, context);
-    case "and":
-      return evaluateWhenNode(node.left, context) && evaluateWhenNode(node.right, context);
-    case "or":
-      return evaluateWhenNode(node.left, context) || evaluateWhenNode(node.right, context);
-  }
 }
 
 function matchesWhenClause(
@@ -576,17 +563,6 @@ export function isSidebarToggleShortcut(
   );
 }
 
-export function isOpenFavoriteEditorShortcut(
-  event: ShortcutEventLike,
-  keybindings: ResolvedKeybindingsConfig,
-  options?: ShortcutMatchOptions,
-): boolean {
-  return (
-    event.repeat !== true &&
-    matchesCommandShortcut(event, keybindings, "editor.openFavorite", options)
-  );
-}
-
 /**
  * Whether the keypress should bold text in the rich-text composer: Mod+B
  * without extra modifiers, with text selected. Tiptap binds the same chord, so
@@ -740,4 +716,38 @@ export function terminalNavigationShortcutData(
   }
 
   return null;
+}
+
+const ELECTRON_KEY_NAMES: Record<string, string> = {
+  arrowleft: "Left",
+  arrowright: "Right",
+  arrowup: "Up",
+  arrowdown: "Down",
+  escape: "Escape",
+  enter: "Enter",
+  " ": "Space",
+  home: "Home",
+  end: "End",
+  tab: "Tab",
+};
+
+/**
+ * A command's key for a context menu row: the label the web menu shows and
+ * the accelerator the desktop menu shows beside the item. Empty when the
+ * command has no key.
+ */
+export function contextMenuShortcutFields(
+  keybindings: ResolvedKeybindingsConfig,
+  command: KeybindingCommand,
+): { shortcut?: string; accelerator?: string } {
+  const shortcut = findEffectiveShortcutForCommand(keybindings, command);
+  if (!shortcut) return {};
+  const parts: string[] = [];
+  if (shortcut.modKey) parts.push("CmdOrCtrl");
+  if (shortcut.metaKey) parts.push("Super");
+  if (shortcut.ctrlKey) parts.push("Ctrl");
+  if (shortcut.altKey) parts.push("Alt");
+  if (shortcut.shiftKey) parts.push("Shift");
+  parts.push(ELECTRON_KEY_NAMES[shortcut.key] ?? shortcut.key.toUpperCase());
+  return { shortcut: formatShortcutLabel(shortcut), accelerator: parts.join("+") };
 }

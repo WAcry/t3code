@@ -7,10 +7,12 @@ import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
+import type { MouseEventHandler } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useProjectIconFallbacks } from "~/state/projects";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { beginLayoutContentDrag } from "~/layout/layoutDrag";
 import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -34,6 +36,8 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
+  inPromptEditor?: boolean;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -69,6 +73,8 @@ export function ThreadContextChip(props: {
                 to="/$environmentId/$threadId"
                 params={{ environmentId, threadId }}
                 onClick={(event) => {
+                  props.onClick?.(event);
+                  if (event.defaultPrevented) return;
                   const shell = readThreadShell(threadRef);
                   if (shell?.lineage.sideChat !== true || event.button !== 0) return;
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -85,6 +91,11 @@ export function ThreadContextChip(props: {
               />
             }
             aria-label={gt`Thread, ${{ title }}`}
+            onPointerDown={(event) => {
+              if (props.inPromptEditor || event.currentTarget.closest("[data-composer-rich-text]"))
+                return;
+              beginLayoutContentDrag(event, { kind: "thread", threadRef });
+            }}
             data-markdown-copy={props.copyMarkdown}
             className="no-underline"
           >

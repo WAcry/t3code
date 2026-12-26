@@ -1406,8 +1406,16 @@ export const DesktopPreviewPickElementInputSchema = Schema.Struct({
   voice: Schema.optional(DesktopPreviewAnnotationVoiceConfigSchema),
 });
 
+/** A keydown from a focused guest, with the active keyboard layout's key and physical code. */
+export type DesktopForwardedKeyEvent = Omit<KeybindingShortcut, "modKey"> & {
+  readonly code: string;
+};
+
 export interface DesktopPreviewBridge {
   setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) => Promise<void>;
+  /** Older shells support menu actions only. */
+  setForwardedKeyChords?: (shortcuts: ReadonlyArray<KeybindingShortcut>) => Promise<void>;
+  onForwardedKeyChord?: (listener: (event: DesktopForwardedKeyEvent) => void) => () => void;
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   registerWebview: (tabId: string, webContentsId: number) => Promise<void>;

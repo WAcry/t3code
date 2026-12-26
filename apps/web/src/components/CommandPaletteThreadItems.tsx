@@ -1,4 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useLayoutStore } from "../layout/layoutStore";
+import { followLayoutCompanions } from "../layout/openRules";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
   leadFor,
@@ -262,9 +264,14 @@ export function useCommandPaletteThreadItems(input: {
         },
       });
     }
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    // A tab already open in the layout takes focus even if its URL is current.
+    followLayoutCompanions(() =>
+      useLayoutStore.getState().focusChat({ kind: "server", threadRef }),
+    );
     await navigate({
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+      params: buildThreadRouteParams(threadRef),
     });
   });
   const threadItems = useThreadActionItems({ activeThread, runThread });

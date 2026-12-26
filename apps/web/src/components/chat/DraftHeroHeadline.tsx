@@ -75,32 +75,11 @@ interface DraftHeroHeadlineProps {
   readonly activeProjectTitle: string | null;
 }
 
-export function DraftHeroHeadline({
-  draftId,
-  activeProjectRef,
-  activeProjectTitle,
-}: DraftHeroHeadlineProps) {
-  const gt = useGT();
-  const projects = useProjects();
-  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+/** Share grouping and machine labels with the new-tab launcher. The draft
+ * combobox still builds its project entries only while open. */
+export function useDraftProjectGroups(activeProjectRef: ScopedProjectRef | null) {
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  // A boolean, so typing in a draft does not re-render the hero.
-  const isTriageDraftPrompt = useComposerDraftStore((store) =>
-    draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
-  );
-  const groupName = useComposerDraftStore((store) =>
-    draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
-  );
-  // A machine with Thread groups off starts the thread ungrouped, so the draft names no group.
-  const sendsToGroup =
-    environments.find((entry) => entry.environmentId === activeProjectRef?.environmentId)
-      ?.serverConfig?.settings.threadGroupsEnabled === true;
-  const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
-  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
-  const openProjectDraft = useNewThreadHandler();
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
@@ -125,6 +104,48 @@ export function DraftHeroHeadline({
           ),
         ) ?? null);
   const activeProjectKey = activeProjectGroup?.projectKey ?? "";
+  return {
+    environments,
+    primaryEnvironmentId,
+    pickableGroups,
+    showProjectEnvironments,
+    environmentMachineById,
+    activeProjectKey,
+  };
+}
+
+export function DraftHeroHeadline({
+  draftId,
+  activeProjectRef,
+  activeProjectTitle,
+}: DraftHeroHeadlineProps) {
+  const gt = useGT();
+  const projects = useProjects();
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const {
+    environments,
+    primaryEnvironmentId,
+    pickableGroups,
+    showProjectEnvironments,
+    environmentMachineById,
+    activeProjectKey,
+  } = useDraftProjectGroups(activeProjectRef);
+  // A boolean, so typing in a draft does not re-render the hero.
+  const isTriageDraftPrompt = useComposerDraftStore((store) =>
+    draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
+  );
+  const groupName = useComposerDraftStore((store) =>
+    draftId ? (store.getDraftSession(draftId)?.group?.name ?? null) : null,
+  );
+  // A machine with Thread groups off starts the thread ungrouped, so the draft names no group.
+  const sendsToGroup =
+    environments.find((entry) => entry.environmentId === activeProjectRef?.environmentId)
+      ?.serverConfig?.settings.threadGroupsEnabled === true;
+  const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
+  const openProjectDraft = useNewThreadHandler();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+
   const hasResolvedProject = activeProjectTitle !== null;
   const canChooseProject = pickableGroups.some((group) =>
     group.memberProjects.some(isPickableProjectMember),

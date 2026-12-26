@@ -3,9 +3,13 @@ import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+// The browser pane needs the workspace's real height for pointer presses on its toolbar.
+import "~/index.css";
 // The route loads ChatView lazily; importing it here keeps its first transform out of the timeout.
 import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { useLayoutStore } from "~/layout/layoutStore";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
@@ -144,6 +148,13 @@ async function openThreadWithBrowser(threadIds: ReadonlyArray<string>) {
   await using stack = new AsyncDisposableStack();
   const threads = threadIds.map((id) => threadWithHistory(id, 1));
   stack.use(installFakeEnvironment(threads, { acceptCommands: true }));
+  // Surface tabs and cached thread shells otherwise outlive the fake environment.
+  appAtomRegistry.reset();
+  useLayoutStore.getState().reset();
+  stack.defer(() => {
+    useLayoutStore.getState().reset();
+    appAtomRegistry.reset();
+  });
   stack.use(await openApp(`/${ENVIRONMENT_ID}/${threads[0]!.id}`));
   await expect.element(page.getByText(`Answer 0 for ${threadIds[0]}.`)).toBeVisible();
   useRightPanelStore

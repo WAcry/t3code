@@ -36,6 +36,9 @@ import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
 import { focusedClipboard } from "../../threadPopoutStore";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 
+import { beginLayoutContentDrag } from "../../layout/layoutDrag";
+import { fileSurface } from "../../rightPanelStore";
+
 interface MarkdownFileLinkProps {
   environmentId: EnvironmentId | null;
   href: string;
@@ -51,6 +54,8 @@ interface MarkdownFileLinkProps {
   theme: "light" | "dark";
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  line: number | null;
+  resolvePanelPath: (panelPath: string) => Promise<string>;
   onOpenInPanel: (panelPath: string, isDirectory: boolean) => void;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
   resolveOpenInDiff?: (() => (() => void) | null) | undefined;
@@ -84,6 +89,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   threadRef,
   onOpen,
   onOpenInPanel,
+  line,
+  resolvePanelPath,
   resolveOpenInDiff,
   openInEditorMenuLabel,
   onOpenInBrowser,
@@ -364,6 +371,20 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     canOpenInBrowser,
     canOpenInPanel,
   });
+  const layoutDrag =
+    threadRef && panelPath && !isDirectory && !useBrowserPrimaryAction && !nativeDrag.draggable
+      ? {
+          draggable: false,
+          onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+            beginLayoutContentDrag(event, {
+              kind: "surface",
+              threadRef,
+              surface: fileSurface(panelPath, line, 0),
+              resolve: async () => fileSurface(await resolvePanelPath(panelPath), line, 0),
+            });
+          },
+        }
+      : undefined;
   const chipKind = documentChipKindForFileName(iconPath) ?? "mention";
   const handlePrimaryClick = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
@@ -396,7 +417,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       {...nativeDrag}
       kind={chipKind}
       dir="ltr"
-      render={<a href={href} />}
+      render={<a href={href} {...layoutDrag} />}
       className={MARKDOWN_FILE_LINK_CLASS_NAME}
       data-markdown-copy={copyMarkdown}
       data-spoken-file={spoken ? "" : undefined}
@@ -448,6 +469,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       // Draggable links stop Chromium's triple-click line selection unless text stays selectable.
       <a
         {...nativeDrag}
+        {...layoutDrag}
         href={href}
         className="select-text"
         aria-haspopup={hasPrimaryAction ? undefined : "menu"}
@@ -489,6 +511,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.threadRef === next.threadRef &&
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
+    previous.line === next.line &&
+    previous.resolvePanelPath === next.resolvePanelPath &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&

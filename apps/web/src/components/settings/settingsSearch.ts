@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import { isScrollingWorkspaceCommand } from "../../layout/layoutBehavior";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
@@ -27,6 +28,7 @@ export type SettingsPath =
   | "/settings/appearance"
   | "/settings/chat"
   | "/settings/diffs"
+  | "/settings/layout"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -82,6 +84,7 @@ export interface SettingsSearchItem {
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
+  readonly scrollingWorkspacesOnly?: boolean;
 }
 
 export interface SettingsSearchAvailability {
@@ -101,6 +104,7 @@ export interface SettingsSearchAvailability {
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
+  readonly scrollingWorkspaces?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
@@ -110,6 +114,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
+  "/settings/layout": msg("Layout"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
@@ -155,6 +160,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/appearance",
       "/settings/chat",
       "/settings/diffs",
+      "/settings/layout",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
@@ -214,6 +220,7 @@ const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right
     title: commandLabel(command, untranslated),
     to: "/settings/keybindings" as const,
     keybindingCommand: command,
+    ...(isScrollingWorkspaceCommand(command) ? { scrollingWorkspacesOnly: true } : {}),
     searchTerms: [command, ...defaultKeys],
     secondary: true,
   };
@@ -362,6 +369,58 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("new thread default runtime mode supervised approvals auto accept edits full access"),
     ],
+  },
+  {
+    id: "layout-template",
+    title: msg("Your layout"),
+    to: "/settings/layout",
+    searchTerms: [
+      msg("layout panes split columns template chat terminal diff files browser drag resize"),
+    ],
+  },
+  {
+    id: "layout-terminal-placement",
+    title: msg("Terminal"),
+    to: "/settings/layout",
+    searchTerms: [msg("terminal placement where cmd+j opens it below the chat new tab new column")],
+  },
+  {
+    id: "layout-side-pane-placement",
+    title: msg("Side pane"),
+    to: "/settings/layout",
+    searchTerms: [
+      msg("side pane placement diff files browser pull request beside the chat new column"),
+    ],
+  },
+  {
+    id: "layout-side-pane-opens-on",
+    title: msg("Side pane opens on"),
+    to: "/settings/layout",
+    searchTerms: [msg("side pane first tab last used diff files browser pull request")],
+  },
+  {
+    id: "layout-new-tab-position",
+    title: msg("New tabs"),
+    to: "/settings/layout",
+    searchTerms: [msg("where new tabs open after the current tab at the end cmd+t")],
+  },
+  {
+    id: "layout-when-no-room",
+    title: msg("When it doesn't fit"),
+    to: "/settings/layout",
+    searchTerms: [
+      msg("no room shrink then scroll always shrink always scroll strip columns width"),
+    ],
+    scrollingWorkspacesOnly: true,
+  },
+  {
+    id: "layout-three-finger-swipe",
+    title: msg("Three-finger swipe"),
+    to: "/settings/layout",
+    searchTerms: [msg("trackpad gesture swipe between pages column workspace")],
+    desktopOnly: true,
+    macOnly: true,
+    scrollingWorkspacesOnly: true,
   },
   {
     id: "color-scheme",
@@ -555,6 +614,16 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Working section"),
     to: "/settings/general",
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
+  },
+  {
+    id: "scrolling-workspaces",
+    title: msg("Scrolling workspaces"),
+    to: "/settings/labs",
+    searchTerms: [
+      msg(
+        "beta labs redesign niri strip scroll sideways workspaces overview layout tour swipe panes shrink",
+      ),
+    ],
   },
   {
     id: "boring-sidebar",
@@ -1833,6 +1902,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
+  "/settings/layout": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,
@@ -1988,6 +2058,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.deleteOldToolCallsOnly || availability.hasDeleteOldToolCallsEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
+      (!item.scrollingWorkspacesOnly || availability.scrollingWorkspaces === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
   );
 }

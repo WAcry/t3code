@@ -6,6 +6,7 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
+import { LayoutPaneContext, useLayoutPane } from "../../layout/layoutPaneContext";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { ComposerStashMenu, stashEntrySnippet } from "./ComposerStashMenu";
 import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
@@ -116,6 +117,22 @@ it("restores the highlighted prompt on Enter from the stash badge while keeping 
   await press("{Enter}");
   await expect.element(stash()).not.toBeInTheDocument();
   await expect.element(editor()).toHaveValue("second prompt");
+});
+
+it("keeps a stash in another pane open when Enter is sent to the document", async () => {
+  function UnfocusedComposer() {
+    const pane = useLayoutPane();
+    return (
+      <LayoutPaneContext value={{ ...pane, focused: false }}>
+        <Composer />
+      </LayoutPaneContext>
+    );
+  }
+  await using _screen = await render(<UnfocusedComposer />);
+  await expect.element(stash()).toBeVisible();
+  await press("{Enter}");
+  await expect.element(editor()).toHaveValue("Unsent draft");
+  await expect.element(stash()).toBeVisible();
 });
 
 it("ignores Shift and Alt on Mod+Backspace while still deleting on plain Mod+Backspace", async () => {

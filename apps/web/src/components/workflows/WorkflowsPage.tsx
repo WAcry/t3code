@@ -2,12 +2,13 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { workflowReferenceThreadId } from "@t3tools/client-runtime/workflows";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowRunSubject } from "@t3tools/contracts/workflow";
-import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { FileCode2Icon } from "lucide-react";
+import { FileCode2Icon, WorkflowIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 
-import { isElectron } from "~/env";
+import { useLayoutPane } from "../../layout/layoutPaneContext";
+import { useLayoutPageLocation } from "../../layout/pageNavigation";
 import { type FileContextMenuAction, useFileContextMenu } from "../../fileContextMenu";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
@@ -33,9 +34,10 @@ import {
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { SettingsPaneHeader, SettingsTabNotch } from "../settings/SettingsTabNotch";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import { WorkflowInbox } from "./WorkflowInbox";
+import { workflowsSearchFromUrl, type WorkflowsSearch } from "./workflowsSearch.logic";
 import {
   activeWorkflowPaneTab,
   toggleWorkflowPaneTab,
@@ -48,20 +50,10 @@ const COPY_FILE = "copy-file";
 // The editor brings the code view's highlighter with it, which the run list has no use for.
 const WorkflowDefinitionEditor = lazy(() => import("./WorkflowDefinitionEditor"));
 
-export interface WorkflowsSearch extends WorkflowPaneState {
-  readonly env?: string | undefined;
-  readonly run?: string | undefined;
-  /** The list to return to from a file, which always opens on its own server. */
-  readonly definitions?: boolean | "all";
-  readonly file?: string | undefined;
-  /** Only what needs you, worked through as a queue, instead of every run. */
-  readonly view?: "queue";
-  /** The picked question's run shows in place of the question. */
-  readonly detail?: "run";
-}
+export type { WorkflowsSearch } from "./workflowsSearch.logic";
 
 export function WorkflowsPage() {
-  const search = useSearch({ from: "/_chat/workflows" });
+  const search = workflowsSearchFromUrl(useLayoutPageLocation().search);
   const navigate = useNavigate();
   const gt = useGT();
   const m = useMessages();
@@ -137,16 +129,18 @@ export function WorkflowsPage() {
     } else select({ ...env, ...scopeView, ...run });
   };
   const sidebar = useSidebar();
-  // Workflows wants the width the threads sidebar takes, in either view; leaving gives it back.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- collapses the app sidebar while Workflows is open and restores it after
+  const { visible, split } = useLayoutPane();
+  const alone = visible && !split;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- collapse the sidebar only while Workflows fills the workspace
   useEffect(() => {
+    if (!alone) return;
     const wasOpen = sidebar.open && !sidebar.isMobile;
     if (wasOpen) sidebar.setOpen(false);
     return () => {
       if (wasOpen) sidebar.setOpen(true);
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once per visit to Workflows
-  }, []);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- once each time Workflows becomes the only pane
+  }, [alone]);
   // An open file stays open while its environment is away, so a draft in it is not lost.
   const fileEnvironmentId =
     environmentId ?? (search.file === undefined || turnedOff ? null : asked);
@@ -237,68 +231,73 @@ export function WorkflowsPage() {
   return (
     <SidebarInset
       {...workspaceAreaProps("workflows", 1)}
-      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      className="h-full min-h-0 overflow-hidden overscroll-y-none"
     >
       <div className="flex min-h-0 min-w-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <WorkspacePageHeader electron={isElectron} className="border-b">
-            <WorkspaceBreadcrumb ariaLabel={gt`Workflows breadcrumb`} className="flex-1">
-              <WorkspaceBreadcrumbItem current={!editing}>
-                {editing ? (
-                  <button
-                    type="button"
-                    onClick={() => go({ ...env, ...run })}
-                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    <WorkspaceBreadcrumbText>
-                      <T>Workflows</T>
-                    </WorkspaceBreadcrumbText>
-                  </button>
-                ) : (
-                  <h1 className="truncate">
-                    <T>Workflows</T>
-                  </h1>
-                )}
-              </WorkspaceBreadcrumbItem>
-              {editing ? (
-                <>
-                  <WorkspaceBreadcrumbSeparator>
-                    <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-                  </WorkspaceBreadcrumbSeparator>
-                  <WorkspaceBreadcrumbItem current={search.file === undefined}>
-                    {search.file === undefined ? (
-                      <h1 className="truncate">
-                        <T context="workflow definition files">Definitions</T>
-                      </h1>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openDefinitions(null)}
-                        className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      >
-                        <WorkspaceBreadcrumbText>
-                          <T context="workflow definition files">Definitions</T>
-                        </WorkspaceBreadcrumbText>
-                      </button>
-                    )}
-                  </WorkspaceBreadcrumbItem>
-                </>
-              ) : null}
-              {search.file === undefined ? null : (
-                <>
-                  <WorkspaceBreadcrumbSeparator>
-                    <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-                  </WorkspaceBreadcrumbSeparator>
-                  <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-                    <h1 className="min-w-0" onContextMenu={showFileMenu}>
-                      <WorkspaceBreadcrumbText className="font-mono">
-                        {search.file}
+        <div className="pane-mobile-chrome flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <SettingsPaneHeader transparent className="border-b">
+            <SettingsTabNotch
+              title={gt`Workflows`}
+              icon={<WorkflowIcon aria-hidden className="size-3.5 shrink-0 text-foreground" />}
+            >
+              <WorkspaceBreadcrumb ariaLabel={gt`Workflows breadcrumb`} className="flex-1">
+                <WorkspaceBreadcrumbItem current={!editing}>
+                  {editing ? (
+                    <button
+                      type="button"
+                      onClick={() => go({ ...env, ...run })}
+                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    >
+                      <WorkspaceBreadcrumbText>
+                        <T>Workflows</T>
                       </WorkspaceBreadcrumbText>
+                    </button>
+                  ) : (
+                    <h1 className="truncate">
+                      <T>Workflows</T>
                     </h1>
-                  </WorkspaceBreadcrumbItem>
-                </>
-              )}
-            </WorkspaceBreadcrumb>
+                  )}
+                </WorkspaceBreadcrumbItem>
+                {editing ? (
+                  <>
+                    <WorkspaceBreadcrumbSeparator>
+                      <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+                    </WorkspaceBreadcrumbSeparator>
+                    <WorkspaceBreadcrumbItem current={search.file === undefined}>
+                      {search.file === undefined ? (
+                        <h1 className="truncate">
+                          <T context="workflow definition files">Definitions</T>
+                        </h1>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openDefinitions(null)}
+                          className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        >
+                          <WorkspaceBreadcrumbText>
+                            <T context="workflow definition files">Definitions</T>
+                          </WorkspaceBreadcrumbText>
+                        </button>
+                      )}
+                    </WorkspaceBreadcrumbItem>
+                  </>
+                ) : null}
+                {search.file === undefined ? null : (
+                  <>
+                    <WorkspaceBreadcrumbSeparator>
+                      <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+                    </WorkspaceBreadcrumbSeparator>
+                    <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+                      <h1 className="min-w-0" onContextMenu={showFileMenu}>
+                        <WorkspaceBreadcrumbText className="font-mono">
+                          {search.file}
+                        </WorkspaceBreadcrumbText>
+                      </h1>
+                    </WorkspaceBreadcrumbItem>
+                  </>
+                )}
+              </WorkspaceBreadcrumb>
+            </SettingsTabNotch>
             {(allServers && connected.length > 0) ||
             (connected.length > 1 && environmentId !== null) ||
             ((away !== null || turnedOff) && connected.length > 0) ? (
@@ -368,7 +367,7 @@ export function WorkflowsPage() {
                 </span>
               </Button>
             )}
-          </WorkspacePageHeader>
+          </SettingsPaneHeader>
           {editing && fileEnvironmentId !== null ? (
             <Suspense
               fallback={

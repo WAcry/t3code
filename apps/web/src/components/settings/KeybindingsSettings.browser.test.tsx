@@ -56,7 +56,12 @@ vi.mock(import("./KeybindingsSettings.logic"), async (original) => {
   return {
     ...logic,
     buildKeybindingRows: (...args) =>
-      logic.buildKeybindingRows(...args).filter((row) => shownCommands.has(row.command)),
+      logic.buildKeybindingRows(...args).filter(
+        // The When editor tests target Mod+J. The pane shortcut menu also binds Mod+Alt+T.
+        (row) =>
+          shownCommands.has(row.command) &&
+          (row.command !== "terminal.toggle" || row.key === "mod+j"),
+      ),
   };
 });
 import { KeybindingsSettingsPanel } from "./KeybindingsSettings";

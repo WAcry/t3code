@@ -38,6 +38,7 @@ import {
 import { useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { useLayoutPaneFocusedRef } from "../../layout/layoutPaneContext";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -716,8 +717,9 @@ export function WorkflowInbox({
     if (!allRuns) advance(question.key, picksAtAnswer);
   };
 
+  const paneFocusedRef = useLayoutPaneFocusedRef();
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isCommandPaletteOpen()) return;
+    if (!paneFocusedRef.current || event.defaultPrevented || isCommandPaletteOpen()) return;
     const area = focusAreaOf(event.target);
     if (event.metaKey || event.ctrlKey || event.altKey) {
       // The reason field's own way to send the choice it is armed with.
@@ -926,7 +928,7 @@ export function WorkflowInbox({
     const target = refocusUnderLinked.current;
     if (target === null || target.closest("[inert],[hidden]") !== null) return;
     refocusUnderLinked.current = null;
-    if (target.isConnected) target.focus({ preventScroll: true });
+    if (paneFocusedRef.current && target.isConnected) target.focus({ preventScroll: true });
   });
   // Before LegendList loads, a scroll can move the rendered rows without moving the DOM scroller.
   const listLoaded = useRef(false);
@@ -964,7 +966,7 @@ export function WorkflowInbox({
       (active instanceof Element &&
         element.closest("main")?.contains(active) === true &&
         !takesLetters(active));
-    if (idle) element.focus({ preventScroll: true });
+    if (paneFocusedRef.current && idle) element.focus({ preventScroll: true });
   };
 
   if (live.error) {

@@ -38,7 +38,27 @@ export function isShellLessPage(pathname: string) {
 
 const isImporterPage = (pathname: string) => /^\/welcome\/?$/.test(pathname);
 
-let mainAppHref: string | null = null;
+const MAIN_APP_HREF_KEY = "t3code:main-app-href";
+
+function readMainAppHref() {
+  try {
+    const href = window.sessionStorage.getItem(MAIN_APP_HREF_KEY);
+    return href?.startsWith("/") &&
+      !href.startsWith("//") &&
+      !isAppModalPage(href.split(/[?#]/, 1)[0] ?? "")
+      ? href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+let mainAppHref = readMainAppHref();
+
+export function getMainAppHref() {
+  return mainAppHref;
+}
+
 interface AppModalReturnLocation {
   readonly href: string;
   readonly historyIndex: number;
@@ -124,7 +144,13 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    if (isSidebarUtilityPage(pathname)) return;
+    mainAppHref = href;
+    try {
+      window.sessionStorage.setItem(MAIN_APP_HREF_KEY, href);
+    } catch {
+      // The in-memory return location still works when storage is unavailable.
+    }
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.

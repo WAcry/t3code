@@ -3019,3 +3019,1703 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Workspace panes share the app palette. Keep the tab strip, launchers and
+   drag overlays legible when a theme gives the window and the page the same fill. */
+@theme inline {
+  --color-strong-foreground: var(--contrast-strong-foreground, var(--contrast-foreground));
+  --color-dim-foreground: var(--contrast-secondary-label);
+  --color-divider: var(--contrast-border);
+  --color-merged: var(--color-violet-500);
+  --color-composer-icon: var(--contrast-icon-muted);
+  --text-title: var(--type-title);
+  --text-title--line-height: 1.27;
+  --text-title--font-weight: 600;
+  --text-prompt: var(--type-prompt);
+  --text-prompt--line-height: 1.43;
+  --text-prompt--font-weight: 400;
+  --text-control: 0.8125rem;
+  --text-control--line-height: 1.38;
+  --text-control--font-weight: 500;
+  --text-label: var(--type-label);
+  --text-label--line-height: 1.38;
+  --text-label--font-weight: 500;
+  --text-body: var(--type-body);
+  --text-body--line-height: 1.38;
+  --text-body--font-weight: 400;
+  --text-meta: var(--type-meta);
+  --text-meta--line-height: 1.33;
+  --text-meta--font-weight: 500;
+  --text-caption: var(--type-caption);
+  --text-caption--line-height: 1.45;
+  --text-caption--font-weight: 500;
+  --text-micro: var(--type-micro);
+  --text-micro--line-height: 1.4;
+  --text-micro--font-weight: 500;
+  --radius-badge: 5px;
+  --radius-row: 6px;
+  --radius-item: 7px;
+  --radius-control: var(--control-radius);
+  --radius-card: 12px;
+  --radius-joined: 4px;
+  --radius-pane: 14px;
+  --shadow-drag-label: 0 6px 16px rgb(0 0 0 / 50%);
+}
+
+:root {
+  --type-title: 1.5rem;
+  --type-prompt: max(1rem, 16px);
+  --type-label: 0.9375rem;
+  --type-body: 0.9375rem;
+  --type-meta: 0.875rem;
+  --type-caption: 0.75rem;
+  --type-micro: 0.6875rem;
+
+  @variant sm {
+    --type-title: 1.375rem;
+    --type-prompt: 0.875rem;
+    --type-label: 0.875rem;
+    --type-body: 0.875rem;
+    --type-meta: 0.75rem;
+    --type-caption: 0.6875rem;
+    --type-micro: 0.625rem;
+  }
+}
+
+@utility surface-pane-tab {
+  background: var(--contrast-accent);
+}
+@utility surface-ghost-hover {
+  background: var(--contrast-accent);
+}
+@utility surface-well {
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--contrast-border);
+}
+@utility surface-card {
+  background: var(--card);
+}
+@utility surface-bubble {
+  background: var(--message-surface);
+}
+@utility surface-popover {
+  background: var(--popover);
+  box-shadow:
+    inset 0 0 0 1px var(--contrast-border),
+    var(--shadow-lg);
+}
+
+/* A pane's color and grain paint together. Promoting the fallback to its own
+   layer leaves stale compositor tiles in column gutters after a pane resizes. */
+@utility pane-surface {
+  isolation: isolate;
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+  }
+  &::before {
+    inset: 6px;
+    z-index: -2;
+    background-color: var(--background);
+  }
+  &::after {
+    inset: 0;
+    z-index: -1;
+    background-color: var(--background);
+    background-image: var(--surface-grain);
+    background-repeat: repeat;
+    background-size: var(--surface-grain-size);
+  }
+}
+
+/* The overview pins its stage to the strip's box (pinOverviewFrame in
+   Overview.tsx). Not inherited, so pinning restyles the stage alone and not
+   every pane on it. */
+@property --overview-frame-left {
+  syntax: "*";
+  inherits: false;
+}
+@property --overview-frame-top {
+  syntax: "*";
+  inherits: false;
+}
+@property --overview-frame-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --overview-frame-height {
+  syntax: "*";
+  inherits: false;
+}
+
+/* A surface that scrolls under its pane's tab row starts at the pane's top
+   edge. Its scrollers pad their first content by --surface-top-inset. The
+   body under a floating header sets --pane-surface-reach (PANE_BODY_UNDER_HEADER_CLASS),
+   so it is zero elsewhere, and below md. */
+[data-surface-reaches-under-header] {
+  --surface-top-inset: var(--pane-surface-reach, 0px);
+  margin-top: calc(-1 * var(--surface-top-inset));
+}
+
+/* Pads a scroller's first content clear of a pane header it scrolls under
+   (--surface-top-inset, zero elsewhere), plus a spacing step: pt-under-header-2. */
+@utility pt-under-header {
+  padding-top: var(--surface-top-inset, 0px);
+}
+
+@utility pt-under-header-* {
+  padding-top: calc(--spacing(--value(number)) + var(--surface-top-inset, 0px));
+}
+
+[data-tab-row-overflow] {
+  -webkit-app-region: no-drag;
+}
+
+[data-pane-header][data-tab-row-overflow] [data-layout-tab-strip] {
+  overscroll-behavior-x: contain;
+}
+
+/* The outer row owns the native caption controls. Center the smaller tab row
+   inside it and keep the sidebar trigger in the window coordinate system. */
+:root {
+  --workspace-chrome-row-height: var(--workspace-topbar-height);
+  --workspace-chrome-controls-top: var(--workspace-controls-top);
+  --workspace-controls-edge-right: calc(var(--workspace-controls-right) - 0.75rem);
+  --workspace-pane-header-height: 2.25rem;
+  --workspace-pane-inset-top: max(
+    0px,
+    calc((var(--workspace-chrome-row-height) - var(--workspace-pane-header-height)) / 2)
+  );
+  --workspace-pane-inset: var(--workspace-pane-inset-top);
+  --workspace-pane-controls-right: calc(
+    var(--workspace-controls-edge-right) + var(--workspace-pane-inset) + 0.5rem
+  );
+  /* Controls positioned absolutely inside the pane measure from its edges;
+     full-bleed, those match the window's. */
+  --workspace-pane-local-controls-top: var(--workspace-controls-top);
+  --workspace-pane-local-controls-right: var(--workspace-controls-right);
+}
+
+.wco {
+  --workspace-pane-controls-right: var(--workspace-controls-right);
+  --workspace-pane-inset: 0.75rem;
+}
+
+@media (width >= 48rem) {
+  [data-slot="sidebar-wrapper"]:has(> [data-pane-cuts]) {
+    --pane-chrome: color-mix(in srgb, var(--app-chrome-background), var(--foreground) 6%);
+    background-color: var(--pane-chrome);
+  }
+
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    height: auto;
+    margin-block: var(--workspace-pane-inset-top) var(--workspace-pane-inset);
+    margin-inline: var(--workspace-pane-inset);
+    --app-chrome-background: var(--pane-chrome, var(--sidebar));
+
+    &[data-split-panes] {
+      background: transparent;
+    }
+  }
+
+  [data-sidebar-state="collapsed"]
+    [data-pane-cuts][data-strip-under-controls]
+    ~ [data-sidebar-control] {
+    background-color: var(--pane-chrome);
+    border-radius: var(--control-radius);
+  }
+}
+
+/* Inside the inset pane, headers and their fixed controls use pane geometry.
+   Below md the pane is full-bleed and keeps the chrome values. */
+@media (width >= 48rem) {
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    --workspace-topbar-height: var(--workspace-pane-header-height);
+    --workspace-controls-top: calc(
+      var(--workspace-chrome-controls-top) + var(--workspace-pane-inset-top)
+    );
+    /* Minus the fixed cluster's mr-px, so the last control sits 8px inside
+       the pane (pen ZVAPz). */
+    --workspace-controls-right: calc(var(--workspace-pane-controls-right) - 1px);
+    --workspace-pane-local-controls-top: var(--workspace-chrome-controls-top);
+    --workspace-pane-local-controls-right: calc(
+      var(--workspace-pane-controls-right) - var(--workspace-pane-inset)
+    );
+    /* The collapsed pane starts one inset in from the window edge, under the
+       sidebar toggle. */
+    --workspace-titlebar-content-left: calc(
+      var(--workspace-controls-left) + var(--workspace-titlebar-control-size) +
+        var(--workspace-titlebar-control-gap) - var(--workspace-pane-inset)
+    );
+    /* The notch reaches down to the chrome row's bottom edge (pen maP8m:
+       44px under a pane inset 8px on a 52px row). */
+    --pane-notch-height: calc(var(--workspace-chrome-row-height) - var(--workspace-pane-inset-top));
+  }
+
+  /* A pane under the caption buttons that runs on past the window's edge
+     (--pane-window-end-clip, SurfaceHost.tsx) keeps its room for them on screen. */
+  .wco [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] [data-layout-pane-id] {
+    --workspace-native-controls-inset: calc(
+      var(--workspace-controls-edge-right) + 0.75rem + var(--pane-window-end-clip, 0px)
+    );
+    --workspace-pane-local-controls-right: calc(
+      var(--workspace-pane-controls-right) - var(--workspace-pane-inset) +
+        var(--pane-window-end-clip, 0px)
+    );
+  }
+}
+
+/* The pane notch (pen maP8m, see PaneNotch.tsx): the pane gives up its
+   top corners to the chrome so tabs and actions sit on the chrome color.
+   The block runs from the pane's edge to 16px past its children, with a
+   concave 16px corner at its foot and the pane's convex 16px corner on its
+   rising edge. Static paint only; below md the pane is full-bleed and there
+   is no notch. Only light, black chrome and the modal pane draw it; elsewhere
+   the pane's tabs sit on a bar (the connected tabs, further down). */
+@media (width >= 48rem) {
+  [data-app-modal-pane] {
+    --workspace-topbar-height: var(--workspace-pane-header-height);
+    --pane-notch-height: var(--workspace-pane-header-height);
+    --pane-header-overlap: var(--pane-notch-height);
+  }
+
+  .black-chrome [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts],
+  [data-app-modal-pane] {
+    /* The strip and both curves share the chrome's color and texture. */
+    & [data-pane-notch]::before,
+    & [data-pane-notches-merged]::before,
+    & [data-pane-notch]::after,
+    & [data-pane-notch-corner] {
+      background-color: var(--app-chrome-background);
+      background-image: var(--surface-grain);
+      background-size: var(--surface-grain-size);
+    }
+
+    /* The block itself. It bleeds left under the header's inset and the
+       pane's clip trims it at the pane edge. */
+    & [data-pane-notch]::before,
+    & [data-pane-notches-merged]::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset-block-start: 0;
+      inset-inline: -100vw 0;
+      height: var(--pane-notch-height);
+      border-end-end-radius: var(--pane-notch-tail);
+      pointer-events: none;
+    }
+
+    /* The pane's convex corner where its top edge leaves the notch. */
+    & [data-pane-notch]::after {
+      content: "";
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: 100%;
+      width: var(--pane-notch-tail);
+      height: var(--pane-notch-tail);
+      mask: radial-gradient(
+        circle var(--pane-notch-tail) at var(--pane-notch-curve-x) 100%,
+        transparent calc(var(--pane-notch-tail) - 0.5px),
+        #000 var(--pane-notch-tail)
+      );
+      pointer-events: none;
+    }
+
+    /* The pane's convex corner under the notch, at the pane's edge. */
+    & [data-pane-notch-corner] {
+      /* The pane radius (rounded-pane). */
+      --pane-notch-foot: 14px;
+      display: block;
+      position: absolute;
+      z-index: 1;
+      inset-block-start: var(--pane-notch-height);
+      inset-inline-start: 0;
+      width: var(--pane-notch-foot);
+      height: var(--pane-notch-foot);
+      mask: radial-gradient(
+        circle var(--pane-notch-foot) at var(--pane-notch-curve-x) 100%,
+        transparent calc(var(--pane-notch-foot) - 0.5px),
+        #000 var(--pane-notch-foot)
+      );
+      pointer-events: none;
+    }
+
+    /* The notch covers the pane's top-left corner, so the pane squares it.
+       A rounded clip there would antialias the pane's background into a
+       light arc around the notch. Embedded page panes need the same cut. */
+    &[data-pane-notched],
+    & [data-slot="sidebar-inset"][data-pane-notched] {
+      border-start-start-radius: 0;
+    }
+
+    /* Mirror the same paint, without flipping the
+       children or changing their focus order. Both sides start at the
+       header's top edge and put their foot at the pane's corner. */
+    & [data-pane-notch="right"]::before {
+      inset-inline: 0 -100vw;
+      border-end-end-radius: 0;
+      border-end-start-radius: var(--pane-notch-tail);
+    }
+
+    & [data-pane-notch="right"]::after {
+      inset-inline-start: auto;
+      inset-inline-end: 100%;
+    }
+
+    & [data-pane-notch-corner="right"] {
+      inset-inline-start: auto;
+      inset-inline-end: 0;
+    }
+
+    &[data-pane-notched-right],
+    & [data-slot="sidebar-inset"][data-pane-notched-right] {
+      border-start-end-radius: 0;
+    }
+
+    /* Close notches share one flat chrome row; their outer feet stay put. */
+    & [data-pane-notches-merged]::before {
+      inset-inline: 0;
+      border-radius: 0;
+    }
+
+    & [data-pane-notches-merged] [data-pane-notch]::before,
+    & [data-pane-notches-merged] [data-pane-notch]::after {
+      content: none;
+    }
+  }
+}
+
+/* Pane corners that sit in a window corner follow its curve, one pane inset
+   smaller, so the gap stays even around it. The macOS preload reports the
+   window's curve; elsewhere this resolves to the plain pane radius. */
+@media (width >= 48rem) {
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    --workspace-pane-window-radius: calc(
+      var(--desktop-window-corner-radius, calc(var(--radius-pane) + var(--workspace-pane-inset))) -
+        var(--workspace-pane-inset)
+    );
+    --workspace-pane-window-shape: var(--desktop-window-corner-shape, round);
+    border-start-end-radius: var(--workspace-pane-window-radius);
+    border-end-end-radius: var(--workspace-pane-window-radius);
+    corner-start-end-shape: var(--workspace-pane-window-shape);
+    corner-end-end-shape: var(--workspace-pane-window-shape);
+  }
+
+  [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    border-end-start-radius: var(--workspace-pane-window-radius);
+    corner-end-start-shape: var(--workspace-pane-window-shape);
+  }
+
+  /* Workspace panes draw their own corners (split panes clip, cuts paint), the
+     same curve unless the window reports its own. A rounded clip around
+     other rounded clips makes the compositor redraw the whole workspace
+     offscreen on every scrolled frame, so the inset clips square then. */
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    --workspace-pane-window-radius: max(
+      0px,
+      var(--desktop-window-corner-radius, 0px) - var(--workspace-pane-inset)
+    );
+  }
+
+  [data-slot="sidebar-inset"][data-pane-cuts]:not([data-split-panes]) {
+    border-start-start-radius: min(
+      var(--radius-pane),
+      1000 * var(--desktop-window-corner-radius, 0px)
+    );
+    border-end-start-radius: min(
+      var(--radius-pane),
+      1000 * var(--desktop-window-corner-radius, 0px)
+    );
+  }
+
+  /* Under a reported window curve the lone pane keeps that rounded clip. */
+  [data-slot="sidebar-inset"] > [data-pane-cut] {
+    --pane-cut: max(0px, 14px - 1000 * var(--desktop-window-corner-radius, 0px));
+  }
+
+  /* A notch squares the corner it covers (see [data-pane-notched]). */
+  .black-chrome
+    [data-slot="sidebar"]
+    ~ [data-slot="sidebar-inset"][data-pane-cuts][data-pane-notched]
+    > [data-pane-cut="start-top"],
+  .black-chrome
+    [data-slot="sidebar"]
+    ~ [data-slot="sidebar-inset"][data-pane-cuts][data-pane-notched-right]
+    > [data-pane-cut="end-top"] {
+    display: none;
+  }
+}
+
+/* Below md the lone pane is full-bleed. */
+@media (width < 48rem) {
+  [data-slot="sidebar-inset"] > [data-pane-cut] {
+    display: none;
+  }
+}
+
+/* Where the strip's edge cuts a pane, the visible piece gets the pane's
+   rounded corners (PaneCuts in SurfaceHost.tsx). Each cut is a chrome corner,
+   position: sticky against the strip, so the compositor carries it with the
+   scroll: no style or layout per frame. A cut sits on its own pane corner
+   until the strip's edge passes that corner, then rides the edge. Its holder
+   stops one radius short of the pane's far edge, so on a thin sliver the cut
+   slides out under the strip edge and its curve joins the pane's own corner
+   into one arc. The pane clips with overflow: clip, so the strip, not the
+   pane, is the cut's scroll container. */
+[data-pane-cut] {
+  /* The pane radius (rounded-pane). */
+  --pane-cut: 14px;
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  height: var(--pane-cut);
+  pointer-events: none;
+}
+
+[data-pane-cut]::before,
+[data-pane-cut] > span > span {
+  content: "";
+  flex: none;
+  width: var(--pane-cut);
+  height: var(--pane-cut);
+  /* Its edge lies just outside the pane's own rounded clip, so resting on a
+     pane's corner it adds nothing: a pane with cuts and the lone window pane
+     without them look the same, and swapping one for the other is unseen. */
+  background-color: var(--app-chrome-background);
+  background-image: var(--surface-grain);
+  background-size: var(--surface-grain-size);
+  mask: radial-gradient(
+    circle var(--pane-cut) at var(--pane-cut-center),
+    transparent var(--pane-cut),
+    #000 calc(var(--pane-cut) + 0.5px)
+  );
+}
+
+[data-pane-cut]::before {
+  position: sticky;
+}
+
+[data-pane-cut^="start"] {
+  left: 0;
+  right: var(--pane-cut);
+
+  &::before {
+    left: 0;
+  }
+}
+
+[data-pane-cut^="end"] {
+  left: var(--pane-cut);
+  right: 0;
+  justify-content: flex-end;
+
+  &::before {
+    right: 0;
+  }
+}
+
+[data-pane-cut$="top"] {
+  top: 0;
+}
+
+[data-pane-cut$="bottom"] {
+  bottom: 0;
+}
+
+[data-pane-cut="start-top"],
+[data-pane-cut="start-notch"] {
+  --pane-cut-center: 100% 100%;
+}
+
+[data-pane-cut="end-top"],
+[data-pane-cut="end-notch"] {
+  --pane-cut-center: 0 100%;
+}
+
+[data-pane-cut="start-bottom"] {
+  --pane-cut-center: 100% 0;
+}
+
+[data-pane-cut="end-bottom"] {
+  --pane-cut-center: 0 0;
+}
+
+/* Under a notch the pane's top edge is the notch's foot. These cuts anchor
+   to the notch and stop a tail short of its end, where the notch's own
+   rounded foot takes over. Resting, the end cut would bite the pane under
+   the notch's end, so it only paints while the strip's right edge holds it. */
+[data-pane-cut$="notch"] {
+  display: none;
+  overflow: clip;
+}
+
+[data-pane-cut="start-after-notch"] {
+  --pane-cut-center: 100% 100%;
+}
+
+[data-pane-cut="end-before-notch"] {
+  --pane-cut-center: 0 100%;
+}
+
+/* Plain lists, not :is(): a pseudo-element subject under :is() is tried on every
+   element, and an :is() ancestor keeps Blink's ancestor filter from rejecting spans. */
+[data-pane-cut="end-notch"]::before,
+[data-pane-cut="start-after-notch"]::before,
+[data-pane-cut="end-before-notch"]::before {
+  content: none;
+}
+
+[data-pane-cut="end-notch"] > span,
+[data-pane-cut="start-after-notch"] > span,
+[data-pane-cut="end-before-notch"] > span {
+  position: sticky;
+  flex: none;
+  container-type: scroll-state;
+}
+
+[data-pane-cut="end-notch"] > span > span,
+[data-pane-cut="start-after-notch"] > span > span,
+[data-pane-cut="end-before-notch"] > span > span {
+  display: block;
+}
+
+[data-pane-cut="end-notch"] > span,
+[data-pane-cut="end-before-notch"] > span {
+  right: 0;
+}
+
+[data-pane-cut="start-after-notch"] > span {
+  left: 0;
+}
+
+[data-pane-cut="end-notch"] > span > span {
+  visibility: hidden;
+}
+
+[data-pane-cut="start-after-notch"] > span > span,
+[data-pane-cut="end-before-notch"] > span > span {
+  opacity: 0;
+  transition: opacity var(--panel-animation-duration, 150ms) ease-out;
+}
+
+@container scroll-state(stuck: right) {
+  [data-pane-cut="end-notch"] > span > span {
+    visibility: visible;
+  }
+
+  [data-pane-cut="end-before-notch"] > span > span {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(stuck: left) {
+  [data-pane-cut="start-after-notch"] > span > span {
+    opacity: 1;
+  }
+}
+
+@media (width >= 48rem) {
+  :root:not(.black-chrome)
+    [data-slot="sidebar"][data-state="collapsed"]
+    ~ [data-slot="sidebar-inset"][data-pane-cuts]
+    [data-layout-pane-id][data-pane-notched]
+    > [data-pane-cut="start-after-notch"] {
+    left: 0;
+
+    & > span > span {
+      transition: none;
+    }
+  }
+}
+
+@media (width >= 48rem) {
+  /* Connected pane bars sit at the pane's top edge, so their notch cuts need
+     no CSS anchor positioning (anchor-scope/--pane-notch doubles layout cost
+     and dirties layout on every frame of the joined tab slide). */
+  :root:not(.black-chrome)
+    [data-slot="sidebar"]
+    ~ [data-slot="sidebar-inset"][data-pane-cuts]
+    [data-layout-pane-id][data-pane-notched]
+    > [data-pane-cut$="notch"] {
+    display: flex;
+    top: var(--pane-notch-height);
+  }
+}
+
+@supports (anchor-scope: --pane-notch) {
+  @media (width >= 48rem) {
+    .black-chrome [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+      & [data-layout-pane-id] {
+        anchor-scope: --pane-notch;
+      }
+
+      & [data-pane-notch=""] {
+        anchor-name: --pane-notch;
+      }
+
+      & [data-layout-pane-id][data-pane-notched] > [data-pane-cut$="notch"] {
+        display: flex;
+        top: calc(anchor(--pane-notch top) + var(--pane-notch-height));
+      }
+
+      & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="end-notch"] {
+        right: calc(anchor(--pane-notch right) + 1rem);
+      }
+
+      & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="start-after-notch"],
+      & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="end-before-notch"] {
+        display: none;
+      }
+    }
+  }
+}
+
+/* PaneNotch lays out the tab with this tail as its end padding. */
+[data-pane-notch] {
+  --pane-notch-tail: 1rem;
+}
+
+[data-pane-notch],
+[data-pane-notch-corner] {
+  --pane-notch-curve-x: 100%;
+}
+
+[data-pane-notch="right"],
+[data-pane-notch-corner="right"] {
+  --pane-notch-curve-x: 0%;
+}
+
+[data-pane-notch-corner] {
+  display: none;
+}
+
+/* A pane header that holds the notch (data-pane-header) reaches down to the
+   notch's foot. Its controls stay centered on the chrome row. */
+@media (width >= 48rem) {
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    /* How far a pane's scrolling content may reach up under its header. */
+    --pane-header-overlap: var(--pane-notch-height);
+  }
+
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] [data-pane-header] {
+    height: var(--pane-notch-height);
+    min-height: var(--pane-notch-height);
+    padding-block-end: calc(var(--pane-notch-height) - var(--workspace-topbar-height));
+  }
+
+  /* The conversation scrolls through the header, hiding only behind its
+     chrome-colored notches. The header still owns pointer and drag handling. */
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] [data-chat-header] {
+    background: none;
+  }
+
+  /* Other pane headers keep their surface above their scrolling bodies. */
+  [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] [data-floating-pane-header] {
+    background-color: var(--background);
+  }
+
+  /* A split layout's panes square the corner under their notch too. */
+  [data-slot="sidebar"]
+    ~ [data-slot="sidebar-inset"][data-pane-cuts]
+    :is([data-layout-pane-id], [data-pane-notch-host])[data-pane-notched] {
+    border-start-start-radius: 0;
+  }
+
+  [data-slot="sidebar"]
+    ~ [data-slot="sidebar-inset"][data-pane-cuts]
+    :is([data-layout-pane-id], [data-pane-notch-host])[data-pane-notched-right] {
+    border-start-end-radius: 0;
+  }
+}
+
+@utility pane-mobile-chrome {
+  @media (width < 48rem) {
+    background-color: var(--app-chrome-background);
+
+    & > [data-pane-header] {
+      background-color: var(--app-chrome-background);
+    }
+
+    & > [data-pane-header] + * {
+      border-start-start-radius: var(--radius-pane);
+      border-start-end-radius: var(--radius-pane);
+      background-color: var(--background);
+    }
+
+    & > [data-chat-header] + * {
+      overflow: hidden;
+    }
+  }
+}
+
+/* A split's unfocused panes draw their tab labels a tier down (strong to muted, muted to dim),
+   so the window has one strong tab label and it marks focus. Declared on the notch, so black
+   chrome's tokens there are the ones that step down. */
+[data-pane-notch][data-pane-notch-unfocused] {
+  --pane-notch-unfocused-strong: var(--contrast-muted-foreground);
+  --pane-notch-unfocused-muted: var(--contrast-secondary-label);
+
+  & > * {
+    --contrast-strong-foreground: var(--pane-notch-unfocused-strong);
+    --contrast-muted-foreground: var(--pane-notch-unfocused-muted);
+  }
+}
+
+/* A sideways swipe over something in a pane that scrolls sideways scrolls
+   it, and at its end stops there instead of carrying the strip along (pen
+   ZlxmK). Anywhere else in a pane the swipe scrolls the strip. Only real
+   scrollers: on a clipping wrapper (overflow hidden) "contain" would stop
+   every swipe from reaching the strip. :where(pre) lets Blink bucket the rule by tag;
+   the :is() after it keeps the class weight pre had inside one :is() with the classes. */
+[data-layout-strip] [data-layout-pane-id] :where(pre):is(pre, .overflow-x-auto),
+[data-layout-strip] [data-layout-pane-id] .overflow-x-auto:not([data-layout-tab-strip]),
+[data-layout-strip] [data-layout-pane-id] .overflow-x-scroll {
+  overscroll-behavior-x: contain;
+}
+
+/* ── Connected pane tabs ──
+   Each pane's top is a bar in the chrome's color; the active
+   tab is a piece of the pane rising into it, joined by concave ears, with
+   one lit rim from its top round the ears and out along the pane's edge,
+   where it fades. An unfocused pane keeps the shape with a quieter rim.
+   [data-pane-join] (PaneTabs.tsx) is that tab: one shape per pane strip that
+   slides to the active tab. Light, black chrome keeps the notch instead. */
+@property --pane-lit-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-lit-end {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-lit-panel-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-lit-panel-end {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-foot-x {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-foot-w {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-layer-x {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-layer-w {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-scroll {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-max-scroll {
+  syntax: "*";
+  inherits: false;
+}
+@property --pane-join-lead-x {
+  syntax: "*";
+  inherits: false;
+}
+@keyframes pane-join-scroll {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: calc(var(--pane-join-max-scroll, 0px) * -1) 0;
+  }
+}
+
+/* The strip's edge fade reads these on the strip alone (PaneTabs.tsx,
+   markStripOverflow). Inherited, each scroll step restyled every tab. */
+@property --strip-overflow-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-overflow-end {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-overflowing-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-overflowing-end {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-fade-lead {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-fade-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-fade-end {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-fade-end-at {
+  syntax: "*";
+  inherits: false;
+}
+@property --strip-fade-start-shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --strip-chevron-space {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --strip-chevron-start-shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --strip-chevron-end-shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --pane-join-layer-lead {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --pane-join-layer-tail {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --join-fade-lead {
+  syntax: "*";
+  inherits: false;
+}
+@property --join-fade-start {
+  syntax: "*";
+  inherits: false;
+}
+@property --join-fade-end {
+  syntax: "*";
+  inherits: false;
+}
+@property --join-fade-end-at {
+  syntax: "*";
+  inherits: false;
+}
+
+/* Pane tab strip scroll chevrons (PaneTabs.tsx): mouse/fine pointer only, and
+   only on a side with hidden tabs. Touch keeps the edge fade alone. */
+[data-layout-tab-strip] {
+  scroll-padding-inline-start: calc(
+    var(--pane-join-ear, 0px) + (1.5rem + var(--strip-chevron-space)) *
+      var(--strip-overflowing-start, 0)
+  );
+  scroll-padding-inline-end: calc(
+    var(--pane-join-ear, 0px) + var(--pane-join-tail, 0px) + (1.5rem + var(--strip-chevron-space)) *
+      var(--strip-overflowing-end, 0)
+  );
+}
+
+[data-strip-scroll-button] {
+  display: none;
+}
+
+@media (any-pointer: fine) {
+  [data-layout-tab-strip],
+  [data-pane-join-layer] {
+    --strip-chevron-space: 1.75rem;
+    --strip-chevron-start-delay: var(--panel-animation-duration, 150ms);
+    --strip-chevron-end-delay: var(--panel-animation-duration, 150ms);
+
+    @variant sm {
+      --strip-chevron-space: 1.5rem;
+    }
+  }
+
+  /* Match the chevron's show/hide timing so no tab label paints under a
+     visible chevron and no hole remains after it hides. The 0.0001 target
+     for the 500ms disabled-hover auto-hide is distinct from 0 so moving the
+     pointer off early cancels the 500ms delay for the 150ms fade-out. */
+  [data-layout-tab-strip] {
+    transition:
+      --strip-fade-start-shown var(--panel-animation-duration, 150ms) ease-out,
+      --strip-chevron-start-shown 0s var(--strip-chevron-start-delay),
+      --strip-chevron-end-shown 0s var(--strip-chevron-end-delay);
+    --strip-fade-lead: calc(var(--strip-chevron-space) * var(--strip-chevron-start-shown));
+    --strip-fade-start: calc(1.5rem * var(--strip-chevron-start-shown));
+    --strip-fade-end: calc(1.5rem * var(--strip-chevron-end-shown));
+    --strip-fade-end-at: calc(100% - var(--strip-chevron-space) * var(--strip-chevron-end-shown));
+    mask-image: linear-gradient(
+      to right,
+      transparent var(--strip-fade-lead),
+      #000 calc(var(--strip-fade-lead) + var(--strip-fade-start)),
+      #000 calc(var(--strip-fade-end-at) - var(--strip-fade-end)),
+      transparent var(--strip-fade-end-at)
+    );
+  }
+
+  [data-pane-join-layer] {
+    transition:
+      --strip-chevron-start-shown 0s var(--strip-chevron-start-delay),
+      --strip-chevron-end-shown 0s var(--strip-chevron-end-delay);
+  }
+
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="start"]:is(
+        [data-can-scroll],
+        [aria-disabled="true"]:is(:hover, :focus-visible)
+      )
+    )
+    > span
+    > [data-layout-tab-strip],
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="start"]:is(
+        [data-can-scroll],
+        [aria-disabled="true"]:is(:hover, :focus-visible)
+      )
+    )
+    ~ [data-pane-join-layer] {
+    --strip-chevron-start-shown: 1;
+    --strip-chevron-start-delay: 0s;
+  }
+
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="start"][aria-disabled="true"]:hover:not(:active, :focus-visible)
+    )
+    > span
+    > [data-layout-tab-strip],
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="start"][aria-disabled="true"]:hover:not(:active, :focus-visible)
+    )
+    ~ [data-pane-join-layer] {
+    --strip-chevron-start-shown: 0.0001;
+    --strip-chevron-start-delay: 500ms;
+  }
+
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="end"]:is(
+        [data-can-scroll],
+        [aria-disabled="true"]:is(:hover, :focus-visible)
+      )
+    )
+    > span
+    > [data-layout-tab-strip],
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="end"]:is(
+        [data-can-scroll],
+        [aria-disabled="true"]:is(:hover, :focus-visible)
+      )
+    )
+    ~ [data-pane-join-layer] {
+    --strip-chevron-end-shown: 1;
+    --strip-chevron-end-delay: 0s;
+  }
+
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="end"][aria-disabled="true"]:hover:not(:active, :focus-visible)
+    )
+    > span
+    > [data-layout-tab-strip],
+  [data-layout-tab-strip-frame]:has(
+      > [data-strip-scroll-button="end"][aria-disabled="true"]:hover:not(:active, :focus-visible)
+    )
+    ~ [data-pane-join-layer] {
+    --strip-chevron-end-shown: 0.0001;
+    --strip-chevron-end-delay: 500ms;
+  }
+
+  [data-strip-scroll-button] {
+    display: inline-flex;
+    visibility: hidden;
+    opacity: 0;
+    scale: 0.75;
+    pointer-events: none;
+    transition:
+      visibility 0s var(--panel-animation-duration, 150ms),
+      box-shadow var(--panel-animation-duration, 150ms) ease-out,
+      opacity var(--panel-animation-duration, 150ms) ease-out,
+      scale var(--panel-animation-duration, 150ms) ease-out;
+  }
+
+  [data-strip-scroll-button][data-can-scroll] {
+    visibility: visible;
+    opacity: 1;
+    scale: 1;
+    pointer-events: auto;
+    transition:
+      visibility 0s 0s,
+      box-shadow var(--panel-animation-duration, 150ms) ease-out,
+      opacity var(--panel-animation-duration, 150ms) ease-out,
+      scale var(--panel-animation-duration, 150ms) ease-out;
+  }
+
+  [data-strip-scroll-button][data-can-scroll]:active {
+    scale: 0.97;
+  }
+
+  /* At an end, keep the hovered button disabled at half opacity so a fast
+     extra click does not hit the tab underneath, then hide it 500ms after the
+     last press. Changing min-width with visibility forces Chromium to refresh
+     the cursor and hover hit-test without pointer movement. */
+  [data-strip-scroll-button][aria-disabled="true"]:is(:hover, :focus-visible) {
+    visibility: visible;
+    opacity: 0.5;
+    scale: 1;
+    pointer-events: auto;
+    transition:
+      visibility 0s 0s,
+      box-shadow var(--panel-animation-duration, 150ms) ease-out,
+      opacity var(--panel-animation-duration, 150ms) ease-out,
+      scale var(--panel-animation-duration, 150ms) ease-out;
+  }
+
+  [data-strip-scroll-button][aria-disabled="true"]:hover:not(:active, :focus-visible) {
+    visibility: hidden;
+    min-width: 1px;
+    transition:
+      visibility 0s 500ms,
+      min-width 0s 500ms allow-discrete,
+      opacity var(--panel-animation-duration, 150ms) ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-layout-tab-strip],
+  [data-pane-join-layer] {
+    --strip-chevron-start-delay: 0s;
+    --strip-chevron-end-delay: 0s;
+  }
+
+  [data-strip-scroll-button],
+  [data-strip-scroll-button][data-can-scroll],
+  [data-strip-scroll-button][aria-disabled="true"]:is(:hover, :focus-visible) {
+    transition: none;
+  }
+
+  [data-strip-scroll-button][aria-disabled="true"]:hover:not(:active, :focus-visible) {
+    transition:
+      visibility 0s 500ms,
+      min-width 0s 500ms allow-discrete;
+  }
+}
+
+[data-slot="sidebar-inset"][data-pane-cuts] {
+  /* Pane tokens resolved outside the chrome scope of the bar. */
+  --pane-join-fill: var(--background);
+  --pane-join-fg: var(--strong-foreground, var(--foreground));
+  --pane-join-muted: var(--muted-foreground);
+  --pane-join-rim: linear-gradient(var(--contrast-border), transparent);
+}
+
+[data-pane-join-layer],
+[data-pane-join],
+[data-pane-join-foot],
+[data-pane-bar-corner] {
+  display: none;
+}
+
+/* A thread switch replaces the view: its pane chrome lands in place (markLayoutSwitching). Only
+   attributed elements, so marking the document restyles them alone. */
+[data-layout-switching] [data-pane-bar-corner],
+[data-layout-switching] [data-pane-cut],
+[data-layout-switching] [data-layout-tab-strip],
+[data-layout-switching] [data-strip-scroll-button] {
+  transition: none !important;
+}
+
+/* Multi-selected tabs reuse the strip's existing tokens across every Appearance
+   style, dark and light, black chrome, and mobile. Leave box-shadow unset on
+   :focus-visible so keyboard focus keeps its inset ring utility. */
+[data-layout-tab-strip] [data-layout-pane-tab][data-selected-tab]:not([data-joined]) {
+  background: color-mix(in srgb, var(--primary) 14%, var(--background));
+  color: var(--pane-bar-fg, var(--foreground));
+}
+[data-layout-tab-strip]
+  [data-layout-pane-tab][data-selected-tab]:not([data-joined], :focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--input);
+
+  @variant dark {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 26%, transparent);
+  }
+}
+:root.black-chrome
+  [data-layout-tab-strip]
+  [data-layout-pane-tab][data-selected-tab]:is(.surface-pane-tab, [data-active-tab="true"]) {
+  background: var(--contrast-accent);
+  color: var(--contrast-foreground);
+}
+:root.black-chrome
+  [data-layout-tab-strip]
+  [data-layout-pane-tab][data-selected-tab]:is(.surface-pane-tab, [data-active-tab="true"]):not(
+    :focus-visible
+  ) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-foreground) 40%, transparent);
+}
+
+@media (width >= 48rem) {
+  :root:not(.black-chrome) [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-pane-cuts] {
+    --pane-notch-height: var(--workspace-topbar-height);
+    --pane-join-ear: 10px;
+    --pane-join-radius: 10px;
+    /* The first tab starts at the pane's edge, where the pane clips its ear.
+       After the collapsed sidebar's controls (--pane-titlebar-inset) it keeps
+       room for the pane's 14px corner, the ear and 2px. */
+    --pane-join-lead: calc(14px + var(--pane-join-ear) + 2px);
+    /* How far down the rim's gradient runs past the shape's height, so it
+       still lights the sides and the ears. */
+    --pane-join-rim-k: 1.6;
+    /* The rim's run along the pane's top edge, out from each ear. */
+    --pane-join-tail: 36px;
+    & [data-pane-header] {
+      /* From a tab's foot to the pane's top edge, matching the rise above it. */
+      --pane-join-drop: calc(
+        var(--pane-notch-height) - (var(--workspace-topbar-height) + 1.75rem) / 2
+      );
+      /* Above a tab, to the header's top edge. */
+      --pane-join-rise: calc((var(--workspace-topbar-height) - 1.75rem) / 2);
+      --pane-join-h: calc(var(--pane-join-rise) + 1.75rem + var(--pane-join-drop));
+      --pane-join-rim-size: 100% calc(var(--pane-join-h) * var(--pane-join-rim-k));
+    }
+
+    /* The bar: the leading row's block runs the pane's whole width. */
+    & [data-pane-notch=""] {
+      --pane-bar-fg: var(--foreground);
+      --pane-bar-muted: var(--muted-foreground);
+      padding-inline-start: calc(var(--pane-join-lead) * var(--pane-titlebar-inset, 0));
+
+      &::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset-block-start: 0;
+        inset-inline: -100vw;
+        height: var(--pane-notch-height);
+        background-color: var(--app-chrome-background);
+        background-image: var(--surface-grain);
+        background-size: var(--surface-grain-size);
+        pointer-events: none;
+      }
+    }
+
+    /* The bar owns the pane's top strip and rounds its foot corners; keeping
+       the pane's own top corners cuts a joined tab that meets the top edge. */
+    &[data-pane-notched],
+    & [data-layout-pane-id][data-pane-notched],
+    & [data-pane-notch-host][data-pane-notched] {
+      border-start-start-radius: 0;
+      border-start-end-radius: 0;
+
+      & > [data-pane-cut="start-top"],
+      & > [data-pane-cut="end-top"] {
+        display: none;
+      }
+    }
+
+    /* The pane's two top corners at the bar's foot. */
+    & [data-pane-bar-corner] {
+      display: block;
+      position: absolute;
+      z-index: 1;
+      inset-block-start: var(--pane-notch-height);
+      width: 14px;
+      height: 14px;
+      background-color: var(--app-chrome-background);
+      background-image: var(--surface-grain);
+      background-size: var(--surface-grain-size);
+      pointer-events: none;
+    }
+    & [data-pane-bar-corner="start"] {
+      inset-inline-start: 0;
+      mask: radial-gradient(circle 14px at 100% 100%, transparent 13.5px, #000 14.5px);
+    }
+    /* The joined first tab's side runs straight down the pane's edge, so the
+       pane's corner under it gives way (data-pane-join-start, PaneTabs.tsx). */
+    & [data-pane-bar-corner="start"],
+    & [data-pane-cut="start-notch"] {
+      transition: opacity var(--panel-animation-duration, 150ms) ease-out;
+    }
+    & [data-pane-join-start] [data-pane-bar-corner="start"],
+    & [data-layout-pane-id][data-pane-joined-start] > [data-pane-cut="start-notch"] {
+      opacity: 0;
+    }
+    & [data-pane-join-start=""] [data-pane-notch=""] [data-layout-tab-strip] {
+      --strip-fade-start-shown: 0;
+    }
+    & [data-pane-bar-corner="end"] {
+      inset-inline-end: 0;
+      mask: radial-gradient(circle 14px at 0 100%, transparent 13.5px, #000 14.5px);
+    }
+
+    /* Room for the joined tab's body, ears and edge rim inside the strip's
+       scroll clip. At the end the rim's tail runs on under the next control,
+       which overlaps it by as much, so the last tab stays where it was. */
+    & [data-pane-notch=""] [data-layout-tab-strip] {
+      isolation: isolate;
+      padding: var(--pane-join-rise) calc(var(--pane-join-ear) + var(--pane-join-tail))
+        calc(var(--pane-join-drop) + 1px) var(--pane-join-ear);
+      margin: calc(var(--pane-join-rise) * -1) calc(var(--pane-join-tail) * -1)
+        calc(var(--pane-join-drop) * -1 - 1px) calc(var(--pane-join-ear) * -1);
+      /* Its padding passes presses on to the controls it runs under. */
+      pointer-events: none;
+      /* Every title gets the active one's room, so activating a tab moves no
+         other tab under the sliding shape. */
+      --pane-inactive-tab-title-max: 17rem;
+      /* Where tabs are scrolled out, the strip fades as scroll areas do
+         (ScrollArea's scrollFade); its end fades before the control that
+         overlaps the rim's tail. PaneTabs sets the overflow. At the pane's
+         edge its start begins past the ear room the pane clips. While a
+         scroll chevron shows, the mask clears the chevron before fading in. */
+      --strip-fade-lead: calc(
+        var(--pane-join-ear) *
+          max(1 - var(--pane-titlebar-inset, 0), var(--strip-chevron-start-shown)) *
+          max(var(--strip-overflowing-start, 0), var(--strip-chevron-start-shown)) +
+          var(--strip-chevron-space) * var(--strip-chevron-start-shown)
+      );
+      --strip-fade-start: max(
+        calc(min(1.5rem, var(--strip-overflow-start, 0px)) * var(--strip-fade-start-shown)),
+        calc(1.5rem * var(--strip-chevron-start-shown))
+      );
+      --strip-fade-end: max(
+        min(1.5rem, var(--strip-overflow-end, 0px)),
+        calc(1.5rem * var(--strip-chevron-end-shown))
+      );
+      --strip-fade-end-at: calc(
+        100% - var(--pane-join-tail) *
+          max(var(--strip-overflowing-end, 0), var(--strip-chevron-end-shown)) -
+          var(--strip-chevron-space) * var(--strip-chevron-end-shown)
+      );
+      mask-image: linear-gradient(
+        to right,
+        transparent var(--strip-fade-lead),
+        #000 calc(var(--strip-fade-lead) + var(--strip-fade-start)),
+        #000 calc(var(--strip-fade-end-at) - var(--strip-fade-end)),
+        transparent var(--strip-fade-end-at)
+      );
+    }
+    & [data-pane-notch=""] [data-strip-layer] > * {
+      pointer-events: auto;
+    }
+
+    /* The shape draws the active tab. Its label reads as active once the
+       shape has landed under it ([data-joined], PaneTabs.tsx), and the tab
+       it left reads as a plain one from then on. The repeated attribute keeps
+       the specificity of the :is() these two selectors replaced. */
+    &
+      [data-pane-notch=""]
+      [data-layout-tab-strip]
+      .surface-pane-tab:not([data-hidden-terminal-chip]),
+    &
+      [data-pane-notch=""]
+      [data-layout-tab-strip]
+      [data-active-tab="true"][data-active-tab="true"] {
+      background: none;
+      box-shadow: none;
+    }
+    & [data-pane-notch=""] [data-layout-tab-strip] .surface-pane-tab:not([data-joined]),
+    & [data-pane-notch=""] [data-layout-tab-strip] [data-active-tab="true"]:not([data-joined]) {
+      color: var(--pane-bar-muted);
+    }
+    & [data-pane-notch=""] [data-layout-tab-strip] [data-joined] {
+      color: var(--pane-join-fg);
+      --contrast-strong-foreground: var(--pane-join-fg);
+      --strong-foreground: var(--pane-join-fg);
+      --muted-foreground: var(--pane-join-muted);
+      --foreground: var(--pane-join-fg);
+    }
+
+    /* A hovered tab shows the joined tab's outline, without its ears, in a
+       faint pane fill, under the joined shape so it never dents it. Keep the
+       pseudo-element mounted and toggle visibility so hovering or landing a
+       tab never triggers layout. */
+    & [data-pane-notch=""] [data-layout-tab-strip] {
+      & [data-layout-pane-tab],
+      & [data-tab-key] {
+        position: relative;
+      }
+
+      & [data-layout-pane-tab]::before,
+      & [data-tab-key]::before {
+        content: "";
+        position: absolute;
+        z-index: -2;
+        inset: calc(var(--pane-join-rise) * -1) 0 calc(var(--pane-join-drop) * -1);
+        border-start-start-radius: var(--pane-join-radius);
+        border-start-end-radius: var(--pane-join-radius);
+        background: color-mix(in srgb, var(--pane-join-fill) 45%, transparent);
+        pointer-events: none;
+        visibility: hidden;
+      }
+    }
+
+    & [data-pane-notch=""]:not([data-pane-notch-unfocused]) [data-layout-tab-strip] {
+      &
+        [data-layout-pane-tab]:not([data-joined], [data-selected-tab]):is(
+          :hover,
+          .group\/tab:hover > *
+        ),
+      & [data-tab-key]:not([data-joined], [data-selected-tab]):is(:hover, .group\/tab:hover > *) {
+        background: none;
+      }
+
+      &
+        [data-layout-pane-tab]:not([data-joined], [data-selected-tab]):is(
+          :hover,
+          .group\/tab:hover > *
+        )::before,
+      &
+        [data-tab-key]:not([data-joined], [data-selected-tab]):is(
+          :hover,
+          .group\/tab:hover > *
+        )::before {
+        visibility: visible;
+      }
+    }
+
+    /* On the pane's edge that outline's side runs straight down, so the pane's
+       corner under it takes the same fill (data-pane-hover-start, PaneTabs.tsx). */
+    & [data-pane-hover-start] [data-pane-bar-corner="start"],
+    & [data-layout-pane-id][data-pane-hovered-start] > [data-pane-cut="start-notch"]::before {
+      box-shadow: inset 0 0 0 14px color-mix(in srgb, var(--pane-join-fill) 45%, transparent);
+    }
+
+    /* Keep the unfocused tab's existing label and icon contrast. */
+    & [data-pane-notch-unfocused] [data-layout-tab-strip] [data-joined] {
+      color: var(--pane-bar-fg);
+      --contrast-strong-foreground: var(--pane-bar-fg);
+      --strong-foreground: var(--pane-bar-fg);
+      --foreground: var(--pane-bar-fg);
+    }
+
+    /* PaneTabs.tsx markPaneLit writes --pane-lit-* onto these cuts. */
+    & [data-layout-pane-id] > [data-pane-cut$="notch"] {
+      --pane-lit-from: min(var(--pane-lit-start, 100000px), var(--pane-lit-panel-start, 100000px));
+      --pane-lit-to: max(var(--pane-lit-end, -100000px), var(--pane-lit-panel-end, -100000px));
+    }
+    & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="start-notch"] {
+      right: max(var(--pane-cut), calc(100% - var(--pane-lit-from)));
+    }
+    & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="start-after-notch"] {
+      left: max(0px, var(--pane-lit-to));
+    }
+    & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="end-notch"] {
+      left: max(var(--pane-cut), var(--pane-lit-to));
+      right: 0;
+    }
+    & [data-layout-pane-id][data-pane-notched] > [data-pane-cut="end-before-notch"] {
+      right: max(0px, calc(100% - var(--pane-lit-from)));
+    }
+
+    /* The joined tab shape sits behind the strip's alpha mask, clipped to its
+       visible ends, so its fill and rim never dissolve into the chrome while
+       the tab labels above it still fade into what is behind them. When a
+       scroll chevron shows, the shape fades before it like the other tabs. */
+    & [data-pane-notch=""] > [data-layout-tab-strip-slot] > [data-pane-join-layer] {
+      display: block;
+      position: absolute;
+      z-index: -1;
+      inset-block-start: 0;
+      inset-inline-start: var(--pane-join-layer-x, 0px);
+      width: var(--pane-join-layer-w, 0px);
+      height: calc(var(--pane-join-h) + 1px);
+      overflow: hidden;
+      pointer-events: none;
+      --join-fade-lead: calc(
+        (var(--pane-join-ear) - var(--pane-join-layer-lead, 0px) + var(--strip-chevron-space)) *
+          var(--strip-chevron-start-shown)
+      );
+      --join-fade-start: calc(1.5rem * var(--strip-chevron-start-shown));
+      --join-fade-end: calc(1.5rem * var(--strip-chevron-end-shown));
+      --join-fade-end-at: calc(
+        100% -
+          (var(--pane-join-tail) - var(--pane-join-layer-tail, 0px) + var(--strip-chevron-space)) *
+          var(--strip-chevron-end-shown)
+      );
+      mask-image: linear-gradient(
+        to right,
+        transparent var(--join-fade-lead),
+        #000 calc(var(--join-fade-lead) + var(--join-fade-start)),
+        #000 calc(var(--join-fade-end-at) - var(--join-fade-end)),
+        transparent var(--join-fade-end-at)
+      );
+    }
+
+    /* Only a strip that overflows can scroll. A scroll timeline on every header
+       kept the compositor producing and dropping frames at rest. */
+    @supports (timeline-scope: --pane-strip-scroll) {
+      & [data-tab-row-overflow] [data-pane-notch=""] {
+        timeline-scope: --pane-strip-scroll;
+      }
+
+      & [data-tab-row-overflow] [data-pane-notch=""] [data-layout-tab-strip] {
+        scroll-timeline: --pane-strip-scroll inline;
+      }
+    }
+
+    & [data-pane-notch=""] [data-pane-join] {
+      display: block;
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      width: 0;
+      height: var(--pane-join-h);
+      translate: calc(var(--pane-join-scroll, 0px) * -1) 0;
+      pointer-events: none;
+      color: var(--pane-bar-fg);
+      --jx: 0px;
+      --jw: 0px;
+      --jm: 0;
+      --e: var(--pane-join-ear);
+      --r: var(--pane-join-radius);
+
+      /* Lock the sibling join shape to the strip's scroll position on the
+         compositor so smooth chevron/wheel scrolling never lags a frame behind.
+         Keep the base translate at -scrollLeft so the first frame after moving
+         into a new header (before its timeline attaches) never jumps to 0. */
+      @supports (timeline-scope: --pane-strip-scroll) {
+        [data-tab-row-overflow] & {
+          inset-inline-start: calc(var(--pane-join-lead-x, 0px) * -1);
+          translate: calc(var(--pane-join-lead-x, 0px) - var(--pane-join-scroll, 0px)) 0;
+          animation: pane-join-scroll linear both;
+          animation-timeline: --pane-strip-scroll;
+        }
+      }
+
+      &[hidden] {
+        display: none;
+      }
+
+      & i {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-start: 0;
+        display: block;
+      }
+
+      & [data-jb] {
+        width: 0;
+        height: 100%;
+      }
+
+      /* A cap: corner, side and ear. The end cap is the start one mirrored. */
+      /* Their own layers: a slide begun on a press keeps moving while the
+         switch's render holds the main thread. */
+      & [data-jc],
+      & [data-jm] {
+        will-change: translate, scale;
+      }
+
+      & [data-jc] {
+        width: calc(var(--e) + var(--r) + 1px);
+        height: 100%;
+        translate: calc(var(--jx) - var(--e)) 0;
+      }
+      & [data-jc="r"] {
+        translate: calc(var(--jx) + var(--jw) - var(--r) - 1px) 0;
+        scale: -1 1;
+      }
+
+      /* Body fill, 1px past the cap into the middle. It stops at the bar's
+         foot, so content scrolled under the bar meets one straight edge.
+         The overlap column skips the top row, where the middle's rim is. */
+      & [data-jf] {
+        inset-inline-start: var(--e);
+        width: calc(var(--r) + 1px);
+        height: 100%;
+        border-start-start-radius: var(--r);
+        background:
+          linear-gradient(var(--pane-join-fill), var(--pane-join-fill)) 0 0 / calc(100% - 1px) 100%
+            no-repeat,
+          linear-gradient(var(--pane-join-fill), var(--pane-join-fill)) 0 1px / 100% 100% no-repeat;
+      }
+
+      /* Corner ring and side line, inside the shape's outermost pixel. */
+      & [data-jr] {
+        width: 100%;
+        height: 100%;
+        background: var(--pane-join-rim) 0 0 / var(--pane-join-rim-size) no-repeat;
+        mask:
+          radial-gradient(
+              circle var(--r) at 100% 100%,
+              transparent calc(var(--r) - 1.25px),
+              #000 calc(var(--r) - 0.75px),
+              #000 calc(var(--r) - 0.25px),
+              transparent calc(var(--r) + 0.25px)
+            )
+            var(--e) 0 / var(--r) var(--r) no-repeat,
+          linear-gradient(#000, #000) var(--e) var(--r) / 1px calc(100% - var(--r) - var(--e))
+            no-repeat;
+      }
+
+      /* The ear: pane fill outside the circle, and the rim turning out along it. */
+      & [data-je],
+      & [data-jer] {
+        inset-block-start: calc(100% - var(--e));
+        width: calc(var(--e) + 1px);
+        height: calc(var(--e) + 1px);
+      }
+      & [data-je] {
+        height: var(--e);
+        background: radial-gradient(
+          circle var(--e) at 0 0,
+          transparent calc(var(--e) - 0.5px),
+          var(--pane-join-fill) calc(var(--e) + 0.5px)
+        );
+      }
+      & [data-jer] {
+        background: var(--pane-join-rim) 0 calc((var(--pane-join-h) - var(--e)) * -1) /
+          var(--pane-join-rim-size) no-repeat;
+        mask: radial-gradient(
+          circle var(--e) at 0 0,
+          transparent calc(var(--e) - 0.25px),
+          #000 calc(var(--e) + 0.25px),
+          #000 calc(var(--e) + 0.75px),
+          transparent calc(var(--e) + 1.25px)
+        );
+      }
+
+      /* Along the pane's top edge, out from the ear, fading. */
+      & [data-jt] {
+        inset-block-start: 100%;
+        inset-inline-start: calc(var(--pane-join-tail) * -1);
+        width: var(--pane-join-tail);
+        height: 1px;
+        background: var(--pane-join-rim) 0 calc(var(--pane-join-h) * -1) / var(--pane-join-rim-size)
+          no-repeat;
+        mask: linear-gradient(to right, transparent, #000);
+      }
+
+      /* PANE_JOIN_MIDDLE_PX wide, scaled to the tab's middle (PaneTabs.tsx). */
+      & [data-jm] {
+        width: 256px;
+        height: 100%;
+        transform-origin: 0 0;
+        translate: calc(var(--jx) + var(--r)) 0;
+        scale: var(--jm) 1;
+        background: var(--pane-join-fill);
+      }
+      & [data-jm]::after {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: 1px;
+        background: var(--pane-join-rim) 0 0 / var(--pane-join-rim-size) no-repeat;
+      }
+
+      & [data-jr],
+      & [data-jer],
+      & [data-jt],
+      & [data-jm]::after {
+        transition: opacity var(--panel-animation-duration, 150ms) ease-out;
+      }
+    }
+
+    /* A resting tab's foot is pane fill in the bar's own box over a notch cut
+       from the bar, so it ends on the bar's edge: the tab's layers raster
+       apart from the bar, and at a fractional zoom showed its last row or
+       covered a row of content (PaneTabs.tsx, markJoinFoot). Keep the foot box
+       mounted and paint its position via background so toggling footedness or
+       moving the foot never triggers layout; mark each leaf so toggling it on
+       the notch only restyles its ::before, not every tab in the bar. */
+    & [data-pane-notch=""] > [data-layout-tab-strip-slot] > [data-pane-join-foot] {
+      --e: var(--pane-join-ear);
+      --foot-pad: 16px;
+      /* Inside the ear fill's edge, which still draws it. */
+      --ear-in: transparent calc(var(--e) + 0.5px), var(--pane-join-fill) calc(var(--e) + 1.5px);
+      display: block;
+      position: absolute;
+      z-index: -1;
+      inset-block-start: 0;
+      inset-inline: calc(var(--foot-pad) * -1);
+      height: var(--pane-notch-height);
+      pointer-events: none;
+      visibility: hidden;
+    }
+
+    &
+      [data-pane-notch=""]
+      > [data-layout-tab-strip-slot]
+      > [data-pane-join-foot][data-pane-join-footed] {
+      --foot-l: calc(var(--foot-pad) + var(--pane-join-foot-x, 0px));
+      visibility: visible;
+      background:
+        radial-gradient(circle var(--e) at 0 0, var(--ear-in)) var(--foot-l) 100% / var(--e)
+          var(--e) no-repeat,
+        radial-gradient(circle var(--e) at 100% 0, var(--ear-in))
+          calc(var(--foot-l) + var(--pane-join-foot-w, 0px) - var(--e)) 100% / var(--e) var(--e)
+          no-repeat,
+        linear-gradient(var(--pane-join-fill), var(--pane-join-fill)) calc(var(--foot-l) + var(--e))
+          100% / max(0px, calc(var(--pane-join-foot-w, 0px) - 2 * var(--e))) 4px no-repeat;
+    }
+
+    /* The body's own fill ends inside the foot (clip-path avoids layout on toggle). */
+    & [data-pane-notch=""] [data-pane-join] [data-jf][data-pane-join-footed],
+    & [data-pane-notch=""] [data-pane-join] [data-jm][data-pane-join-footed] {
+      clip-path: inset(0 0 2px 0);
+    }
+
+    /* Only the bar's ::before cut reads [data-pane-join-footed] on the notch. */
+    & [data-pane-notch=""][data-pane-join-footed]::before {
+      --e: var(--pane-join-ear);
+      --pane-join-foot-x: inherit;
+      --pane-join-foot-w: inherit;
+      --pane-join-foot-l: calc(100vw + var(--pane-join-foot-x) + var(--e));
+      --pane-join-foot-r: calc(
+        100vw + var(--pane-join-foot-x) + var(--pane-join-foot-w) - var(--e)
+      );
+      clip-path: polygon(
+        0 -10px,
+        100% -10px,
+        100% calc(100% + 10px),
+        calc(var(--pane-join-foot-r) + 5.5px) calc(100% + 10px),
+        calc(var(--pane-join-foot-r) + 5.5px) 100%,
+        calc(var(--pane-join-foot-r) + 3.5px) calc(100% - 1px),
+        calc(var(--pane-join-foot-r) + 2.5px) calc(100% - 2px),
+        var(--pane-join-foot-r) calc(100% - 3px),
+        var(--pane-join-foot-l) calc(100% - 3px),
+        calc(var(--pane-join-foot-l) - 2.5px) calc(100% - 2px),
+        calc(var(--pane-join-foot-l) - 3.5px) calc(100% - 1px),
+        calc(var(--pane-join-foot-l) - 5.5px) 100%,
+        calc(var(--pane-join-foot-l) - 5.5px) calc(100% + 10px),
+        0 calc(100% + 10px)
+      );
+    }
+
+    & [data-pane-notch-unfocused] [data-pane-join] {
+      & [data-jr],
+      & [data-jer],
+      & [data-jt],
+      & [data-jm]::after {
+        opacity: 0.45;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not(.black-chrome) [data-pane-notch=""] [data-pane-join] * {
+      transition: none;
+    }
+  }
+
+  /* The first tab's lead eases with the collapsed sidebar's inset. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not(.black-chrome)
+      [data-panel-animations="true"]
+      [data-slot="sidebar-inset"]
+      [data-pane-notch=""] {
+      transition: padding-inline-start var(--panel-animation-duration, 150ms) ease-out;
+    }
+  }
+}

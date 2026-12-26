@@ -44,6 +44,7 @@ import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
+import { setWheelScroller } from "~/motion/gesture";
 import { observeResize } from "~/lib/observeResize";
 
 export interface ServerBrowserHandle {
@@ -703,7 +704,12 @@ export function ServerBrowserSurface(props: {
       queueWheel(point, event.deltaX * unit, event.deltaY * unit, previewStreamModifiers(event));
     };
     canvas.addEventListener("wheel", onWheel, { passive: false });
-    return () => canvas.removeEventListener("wheel", onWheel);
+    // A swipe belongs to the browser, not the workspace, while it has control.
+    setWheelScroller(canvas, () => controlRef.current?.controller === "you");
+    return () => {
+      canvas.removeEventListener("wheel", onWheel);
+      setWheelScroller(canvas, null);
+    };
   }, [pagePoint, queueWheel]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the pending input animation frame when the component unmounts

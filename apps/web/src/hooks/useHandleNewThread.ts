@@ -49,6 +49,8 @@ import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaul
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
+import { layoutDraftIds, selectLayoutOpenAnchor } from "../layout/layoutModel";
+import { runInNewLayoutTab, useLayoutStore } from "../layout/layoutStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
@@ -104,7 +106,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     return resolveThreadRouteTarget(currentRouteParams);
   };
 
-  return (
+  const openNewThread = (
     projectRef: ScopedProjectRef,
     options?: {
       branch?: string | null;
@@ -292,8 +294,12 @@ export function createNewThreadHandler(router: AnyRouter) {
     if (storedDraftThreadRef && reusableStoredDraftThread === null) {
       markPromotedDraftThreadByRef(storedDraftThreadRef);
     }
+    // An empty draft already open in a tab must keep its own identity.
+    const draftIdsInTabs = layoutDraftIds(useLayoutStore.getState().layout);
     const emptyStoredDraftThread =
-      reusableStoredDraftThread && !hasContent(reusableStoredDraftThread.draftId)
+      reusableStoredDraftThread &&
+      !draftIdsInTabs.has(reusableStoredDraftThread.draftId) &&
+      !hasContent(reusableStoredDraftThread.draftId)
         ? reusableStoredDraftThread
         : null;
     const latestActiveDraftThread: DraftThreadState | null = currentRouteTarget
@@ -387,6 +393,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       // An open group draft stays that group's draft; an ordinary draft does not become one.
       latestActiveDraftThread.group?.id === group?.id &&
       latestActiveDraftThread.promotedTo == null &&
+      !draftIdsInTabs.has(currentRouteTarget.draftId) &&
       !hasContent(currentRouteTarget.draftId)
     ) {
       if (
@@ -445,6 +452,16 @@ export function createNewThreadHandler(router: AnyRouter) {
       });
       return { draftId, threadId };
     })();
+  };
+  return async (...args: Parameters<typeof openNewThread>) => {
+    const open = () => openNewThread(...args);
+    // A new thread replaces the focused tab (cmd+N), kept or not; callers may place it elsewhere.
+    const store = useLayoutStore.getState();
+    const anchor = store.newTabRequest === null ? selectLayoutOpenAnchor(store.layout) : null;
+    const opened = await (anchor
+      ? runInNewLayoutTab(open, { replaceTabId: anchor.tab.id })
+      : open());
+    return opened;
   };
 }
 

@@ -141,6 +141,29 @@ describe("searchSettings", () => {
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
 
+  it("offers pane and tab settings even when scrolling workspaces are off", () => {
+    const visible = (scrollingWorkspaces: boolean) =>
+      filterAvailableSettingsSearchItems({
+        hasCloudPublicConfig: false,
+        hasEnvironment: false,
+        hasProviderSettingsEnvironment: false,
+        canManageLocalBackend: false,
+        isWslSettingsRowVisible: false,
+        hasThreadAutoSettlement: false,
+        scrollingWorkspaces,
+      }).map((item) => item.id);
+    const basic = visible(false);
+    expect(basic).toContain("layout-template");
+    expect(basic).toContain("layout-new-tab-position");
+    expect(basic).toContain("keybinding-layout.splitRight");
+    expect(basic).toContain("scrolling-workspaces");
+    expect(basic).not.toContain("layout-when-no-room");
+    expect(basic).not.toContain("keybinding-layout.overview");
+    const scrolling = visible(true);
+    expect(scrolling).toContain("layout-when-no-room");
+    expect(scrolling).toContain("keybinding-layout.overview");
+  });
+
   it("finds keybinding commands by label, command id, and default key", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");

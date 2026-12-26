@@ -18,6 +18,8 @@ import {
   movePreparingComposerImagesToThread,
 } from "./components/chat/preparingComposerImages";
 import { base64Bytes } from "./lib/base64";
+import { layoutDraftIds } from "./layout/layoutModel";
+import { useLayoutStore } from "./layout/layoutStore";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -2550,14 +2552,17 @@ export function partializeComposerDraftStoreState(
   baseline?: PersistedComposerDraftStoreState | null,
   stored = baseline,
 ): PersistedComposerDraftStoreState {
+  // Open layout tabs keep their drafts alongside promoting or content-bearing sessions.
   const mappedDraftKeys = new Set(
     Object.values(state.logicalProjectDraftThreadKeyByLogicalProjectKey),
   );
+  const tabDraftKeys = layoutDraftIds(useLayoutStore.getState().layout);
   const keptSessionKeys = new Set(
     Object.entries(state.draftThreadsByThreadKey)
       .filter(
         ([threadKey, draftThread]) =>
           mappedDraftKeys.has(threadKey) ||
+          tabDraftKeys.has(threadKey) ||
           isDraftThreadPromoting(draftThread) ||
           composerDraftHasUserContent(state.draftsByThreadKey[threadKey]) ||
           state.sendingDraftsByThreadKey[threadKey] !== undefined ||
@@ -3217,7 +3222,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               previousThreadKeyForLogicalProject === undefined
                 ? undefined
                 : nextDraftThreadsByThreadKey[previousThreadKeyForLogicalProject];
-            // Keep populated drafts unmapped: sidebar rows still expose them when a new draft is opened.
+            // Open tabs keep empty drafts alive; populated drafts remain available in the sidebar.
             if (
               previousThreadKeyForLogicalProject &&
               previousThreadKeyForLogicalProject !== draftId &&
@@ -3228,6 +3233,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               !isDraftThreadPromoting(previousDraftThread) &&
               !hasPendingKeys(previousThreadKeyForLogicalProject) &&
               countPreparingComposerImages(previousThreadKeyForLogicalProject) === 0 &&
+              !layoutDraftIds(useLayoutStore.getState().layout).has(
+                previousThreadKeyForLogicalProject,
+              ) &&
               !composerDraftHasUserContent(
                 state.draftsByThreadKey[previousThreadKeyForLogicalProject],
               ) &&
@@ -3499,6 +3507,14 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             if (hasComposerDraft) composerDraftClearedKeys.add(threadKey);
             return removeDraftThreadReferences(state, threadKey);
           });
+          useLayoutStore
+            .getState()
+            .closeTabsWhere(
+              (tab) =>
+                tab.content.kind === "chat" &&
+                tab.content.target.kind === "draft" &&
+                tab.content.target.draftId === threadKey,
+            );
         },
         setStickyModelSelection: (modelSelection) => {
           const normalized = normalizeModelSelection(modelSelection);
@@ -5311,6 +5327,28 @@ export function restoreFailedDraftThread(
   }));
 }
 
+function promoteDraftLayoutTabs(draftId: DraftId, threadRef: ScopedThreadRef): void {
+  const layoutStore = useLayoutStore.getState();
+  for (const workspace of layoutStore.layout.workspaces) {
+    for (const column of workspace.columns) {
+      for (const pane of column.panes) {
+        for (const tab of pane.tabs) {
+          if (
+            tab.content.kind === "chat" &&
+            tab.content.target.kind === "draft" &&
+            tab.content.target.draftId === draftId
+          ) {
+            useLayoutStore.getState().replaceTabContent(tab.id, {
+              kind: "chat",
+              target: { kind: "server", threadRef },
+            });
+          }
+        }
+      }
+    }
+  }
+}
+
 export function finalizePromotedDraftThreadByRef(threadRef: ScopedThreadRef): void {
   const draftStore = useComposerDraftStore.getState();
   for (const [draftId, draftThread] of Object.entries(draftStore.draftThreadsByThreadKey)) {
@@ -5322,6 +5360,7 @@ export function finalizePromotedDraftThreadByRef(threadRef: ScopedThreadRef): vo
         draftThread.threadId === threadRef.threadId;
     if (matches) {
       const target = DraftId.make(draftId);
+      promoteDraftLayoutTabs(target, threadRef);
       draftStore.markDraftThreadPromoting(target, threadRef);
       draftStore.finalizePromotedDraftThread(target);
     }
@@ -5417,6 +5456,7 @@ export function subscribeDraftThreadPromotion(input: {
           if (disposed) return;
           const current = composerDraftStore.getState().draftThreadsByThreadKey[draftId];
           if (!current || !scopedThreadRefsEqual(current.promotedTo, ref)) return;
+          promoteDraftLayoutTabs(draftId, ref);
           finalizePromotedDraftThreadByRef(ref);
         });
       }

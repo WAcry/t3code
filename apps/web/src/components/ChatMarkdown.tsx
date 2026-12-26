@@ -1196,6 +1196,21 @@ function useChatMarkdownState(
       (directories.git ? findIn([directories.git]) : null)
     );
   };
+  const lookupPanelPath = (
+    fileLinkMeta: MarkdownFileLinkMeta,
+    panelPath: string,
+  ): string | Promise<string> => {
+    if (
+      fileLinkMeta.workspaceLookupPath === null ||
+      !cwd ||
+      workspaceLinkLookupQuery(panelPath, cwd) === null
+    ) {
+      return panelPath;
+    }
+    return findWorkspaceFileMatch(fileLinkMeta).then((match) =>
+      match === null ? panelPath : projectPanelPath(match),
+    );
+  };
   const openFileInPanel = (
     fileLinkMeta: MarkdownFileLinkMeta,
     panelPath: string,
@@ -1210,12 +1225,9 @@ function useChatMarkdownState(
     }
     const openAt = (path: string) =>
       openFileLink(threadRef, resolvePanelFilePath(threadRef, path, cwd), fileLinkMeta.line);
-    if (
-      fileLinkMeta.workspaceLookupPath === null ||
-      !cwd ||
-      workspaceLinkLookupQuery(panelPath, cwd) === null
-    ) {
-      openAt(panelPath);
+    const resolvedPath = lookupPanelPath(fileLinkMeta, panelPath);
+    if (typeof resolvedPath === "string") {
+      openAt(resolvedPath);
       return;
     }
     // Anything the user opens in this panel meanwhile, such as a file from the picker, wins.
@@ -1223,15 +1235,14 @@ function useChatMarkdownState(
     const panelKey = scopedThreadKey(panelRef);
     const userActionRevision = useRightPanelStore.getState().markUserAction(panelRef);
     const openPanel = startPanelOpen();
-    void (async () => {
-      const match = await findWorkspaceFileMatch(fileLinkMeta);
+    void resolvedPath.then((path) => {
       if (
         scopedThreadKey(rightPanelHostRef(threadRef)) !== panelKey ||
         useRightPanelStore.getState().getUserActionRevision(panelRef) !== userActionRevision
       )
         return;
-      openPanel(() => openAt(match === null ? panelPath : projectPanelPath(match)));
-    })();
+      openPanel(() => openAt(path));
+    });
   };
   // The diff panel shows the route thread, so a guest thread (side chat) or another folder's link
   // offers no diff.
@@ -1326,6 +1337,11 @@ function useChatMarkdownState(
         resolveCopyPaths={async () =>
           markdownFileCopyPaths(fileLinkMeta, await resolveHostPath(), cwd)
         }
+        line={fileLinkMeta.line ?? null}
+        resolvePanelPath={async (path) => {
+          const resolved = await lookupPanelPath(fileLinkMeta, path);
+          return threadRef ? resolvePanelFilePath(threadRef, resolved, cwd) : resolved;
+        }}
         onOpenInPanel={(path, isDirectory) => openFileInPanel(fileLinkMeta, path, isDirectory)}
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={

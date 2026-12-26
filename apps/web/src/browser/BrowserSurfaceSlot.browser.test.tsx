@@ -6,7 +6,12 @@ import { page } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { RightPanelSheet } from "../components/RightPanelSheet";
 import { BrowserSurfaceSlot } from "./BrowserSurfaceSlot";
-import { browserSurfaceElementId, useBrowserSurfaceStore } from "./browserSurfaceStore";
+import { kickBrowserSurfaceTracking } from "./browserSurfaceTracking";
+import {
+  browserSurfaceElementId,
+  syncBrowserSurfaceWrapper,
+  useBrowserSurfaceStore,
+} from "./browserSurfaceStore";
 
 it("presents a webview in the right panel sheet above the sheet, and its overlays above the webview", async () => {
   const onFind = vi.fn();
@@ -39,4 +44,37 @@ it("presents a webview in the right panel sheet above the sheet, and its overlay
   await find.click();
   expect(onFind).toHaveBeenCalledOnce();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("moves a browser with its pane without changing the page size or taking input in overview", async () => {
+  const tabId = "moving-tab";
+  await using screen = await render(
+    <div data-testid="pane" style={{ transformOrigin: "0 0" }}>
+      <BrowserSurfaceSlot tabId={tabId} visible className="h-40 w-40" />
+    </div>,
+  );
+  const pane = screen.container.querySelector<HTMLElement>('[data-testid="pane"]')!;
+  const slot = pane.querySelector<HTMLElement>("[data-browser-surface-slot]")!;
+  const wrapper = document.createElement("div");
+  syncBrowserSurfaceWrapper(tabId, wrapper, true);
+  try {
+    const initial = useBrowserSurfaceStore.getState().byTabId[tabId]?.rect;
+    expect(initial?.width).toBeGreaterThan(0);
+    pane.style.transform = "translate(32px, 12px) scale(0.5)";
+    pane.setAttribute("aria-hidden", "true");
+    kickBrowserSurfaceTracking({ now: true });
+
+    const placement = new DOMMatrix(wrapper.style.transform);
+    expect(placement.a).toBeCloseTo(0.5);
+    expect(placement.e).toBeCloseTo(slot.getBoundingClientRect().x);
+    expect(placement.f).toBeCloseTo(slot.getBoundingClientRect().y);
+    expect(wrapper.style.pointerEvents).toBe("none");
+    expect(useBrowserSurfaceStore.getState().byTabId[tabId]?.rect?.width).toBe(initial?.width);
+
+    pane.removeAttribute("aria-hidden");
+    kickBrowserSurfaceTracking({ now: true });
+    expect(wrapper.style.pointerEvents).toBe("auto");
+  } finally {
+    syncBrowserSurfaceWrapper(tabId, null, false);
+  }
 });

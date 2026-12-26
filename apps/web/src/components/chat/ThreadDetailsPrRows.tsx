@@ -24,7 +24,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { setThreadDetailsExpanded, useThreadDetailsExpanded } from "~/threadDetailsExpandedStore";
 
-import { useOpenPrLink } from "../../lib/openPullRequestLink";
+import { beginPullRequestBadgeDrag, useOpenPrLink } from "../../lib/openPullRequestLink";
 import {
   useLinkedPullRequestStatus,
   prStatusIndicator,
@@ -38,6 +38,7 @@ function ThreadDetailsPrLinkRow({
   projectId,
   link,
   onOpen,
+  onPress,
   onActed,
   onStopWatching,
   composerTarget,
@@ -45,6 +46,7 @@ function ThreadDetailsPrLinkRow({
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
   link: ThreadPullRequestLink;
+  onPress: (event: React.PointerEvent<HTMLElement>) => void;
   onOpen: (event: ReactMouseEvent<HTMLElement>) => void;
   onActed?: (() => void) | undefined;
   onStopWatching?: (() => void) | undefined;
@@ -71,6 +73,7 @@ function ThreadDetailsPrLinkRow({
       status={prStatusIndicator(pr, linked?.sourceControlProvider, m)}
       project={project}
       label={`#${link.number}${pr?.title ? `: ${pr.title}` : ""}`}
+      onPress={onPress}
       onOpen={onOpen}
       onStopWatching={onStopWatching}
       composerTarget={composerTarget}
@@ -136,6 +139,7 @@ function ThreadDetailsPrRows({
               environmentId={row.environmentId}
               projectId={projectId}
               link={link}
+              onPress={(event) => beginPullRequestBadgeDrag(event, threadRef, link.url)}
               onOpen={(event) => onOpenLink(event, link.url)}
               onActed={row.onActed}
               onStopWatching={stopWatching(link)}
@@ -201,6 +205,7 @@ export function ThreadDetailsThreadPrRows({
       status={displayed.status}
       project={rowProject}
       label={`#${number}${pr?.title.trim() ? `: ${pr.title}` : ""}`}
+      onPress={(event) => beginPullRequestBadgeDrag(event, threadRef, url)}
       onOpen={(event) => openPrLink(event, url)}
       composerTarget={composerTarget}
       {...(onActed ? { onActed } : {})}

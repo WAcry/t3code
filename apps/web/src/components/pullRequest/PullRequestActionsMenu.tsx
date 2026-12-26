@@ -19,6 +19,7 @@ import {
   BookOpenIcon,
   CopyIcon,
   HammerIcon,
+  LayoutPanelTopIcon,
   LinkIcon,
   MessageCircleQuestionIcon,
   MoreHorizontalIcon,
@@ -73,6 +74,7 @@ export function PullRequestActionsMenu({
   terminology,
   threadRef,
   linkThreadRef,
+  onOpenAsWorkspace,
   onThreadPickerOpenChange,
   refreshing,
   refreshFromHost,
@@ -128,6 +130,7 @@ export function PullRequestActionsMenu({
   terminology: ChangeRequestTerminology;
   threadRef: ScopedThreadRef | null;
   linkThreadRef: ScopedThreadRef | null;
+  onOpenAsWorkspace?: (() => void) | undefined;
   onThreadPickerOpenChange: (open: boolean) => void;
   refreshing: boolean;
   refreshFromHost: () => Promise<void>;
@@ -339,6 +342,12 @@ export function PullRequestActionsMenu({
               : !guideWritten
                 ? gt`Write guide`
                 : gt`Rewrite guide`}
+          </MenuItem>
+        ) : null}
+        {onOpenAsWorkspace ? (
+          <MenuItem onClick={onOpenAsWorkspace}>
+            <LayoutPanelTopIcon className="size-3.5" />
+            <T>Open as workspace</T>
           </MenuItem>
         ) : null}
         {pickableEnvironments.length > 0 ? (

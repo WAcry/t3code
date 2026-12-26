@@ -4,8 +4,9 @@ import {
   ChartNoAxesColumnIcon,
   SettingsIcon,
   GiftIcon,
+  WorkflowIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, PointerEventHandler } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -42,8 +43,10 @@ import {
   SidebarTrigger,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { readIssueListPreferences } from "../issue/issueListPreferences";
+import { beginLayoutContentDrag } from "../../layout/layoutDrag";
+import { useOpenLayoutPage } from "../../layout/pageNavigation";
+import type { WorkspaceTabPageKind } from "../../layout/pageRoutes";
+import { useWorkflowEnvironmentIds } from "../workflows/useWorkflowEnvironmentIds";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -223,17 +226,24 @@ function SidebarUtilityItem({
   icon,
   label,
   onClick,
+  onPointerDown,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  onPointerDown?: PointerEventHandler<HTMLButtonElement>;
 }) {
   return (
     // Shrinks only when the footer row runs out of room.
     <SidebarMenuItem className="min-w-0 *:max-w-full">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={label}
+            onClick={onClick}
+            onPointerDown={onPointerDown}
+            size="icon"
+          >
             {icon}
           </SidebarMenuButton>
         }
@@ -244,6 +254,8 @@ function SidebarUtilityItem({
 }
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+  const openLayoutPage = useOpenLayoutPage();
+  const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -261,16 +273,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       setOpenMobile(false);
     }
   };
-  const handlePullRequestsClick = () => {
+  const handlePageClick = (kind: WorkspaceTabPageKind) => {
     closeMobileSidebar();
-    void navigate({
-      to: "/pull-requests",
-      search: readPullRequestListPreferences(),
-    });
-  };
-  const handleIssuesClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/issues", search: readIssueListPreferences() });
+    void openLayoutPage(kind);
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
@@ -327,14 +332,24 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
+              onClick={() => handlePageClick("pull-requests")}
+              onPointerDown={(event) => beginLayoutContentDrag(event, { kind: "pull-requests" })}
             />
           ) : null}
           {issuesSupported && !hiddenEntries.includes("issues") ? (
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
+              onClick={() => handlePageClick("issues")}
+              onPointerDown={(event) => beginLayoutContentDrag(event, { kind: "issues" })}
+            />
+          ) : null}
+          {workflowsReachable ? (
+            <SidebarUtilityItem
+              icon={<WorkflowIcon />}
+              label={gt`Workflows`}
+              onClick={() => handlePageClick("workflows")}
+              onPointerDown={(event) => beginLayoutContentDrag(event, { kind: "workflows" })}
             />
           ) : null}
           {!hiddenEntries.includes("usage") ? (

@@ -1,7 +1,11 @@
 import "~/index.css";
 
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import {
+  compileResolvedKeybindingsConfig,
+  DEFAULT_KEYBINDINGS,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -157,7 +161,20 @@ async function pressModT() {
 }
 
 describe("add surface launcher", () => {
-  it("keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
+  it("leaves the default Mod+T shortcut to the workspace tab launcher", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using _screen = await render(
+      panel(DIFF_SURFACE, [], {
+        open: true,
+        activeSurfaceId: null,
+        keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+      }),
+    );
+    expect(await pressModT()).toBe(false);
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("keeps menu focus and surface shortcuts working when an explicit rightPanel.new binding is pressed again", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     const onAddFiles = vi.fn();
     await using _screen = await render(
@@ -166,7 +183,10 @@ describe("add surface launcher", () => {
         open
         surfaces={[]}
         activeSurfaceId={null}
-        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
+        keybindings={compileResolvedKeybindingsConfig([
+          ...DEFAULT_KEYBINDINGS,
+          { key: "mod+t", command: "rightPanel.new", when: "rightPanelOpen" },
+        ])}
         onAddFiles={onAddFiles}
       >
         {null}

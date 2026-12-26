@@ -114,21 +114,22 @@ export function followPreviewSessions(
     if (closed.openerTabId && !state.sessions[closed.tabId] && state.sessions[closed.openerTabId])
       openerTabIds.set(closed.tabId, closed.openerTabId);
   }
-  const panelSurface = selectActiveRightPanelSurface(
-    useRightPanelStore.getState().byThreadKey,
-    threadRef,
-  );
+  const panel = useRightPanelStore.getState();
+  const panelSurface = selectActiveRightPanelSurface(panel.byThreadKey, threadRef);
   const panelTabId = panelSurface?.kind === "preview" ? panelSurface.resourceId : null;
-  useRightPanelStore.getState().reconcileBrowserSurfaces(
-    threadRef,
-    sessions.map((session) => session.tabId),
-    new Set(
-      sessions
-        .filter((session) => isHiddenFromPanel(session, state.closingTabIds))
-        .map((session) => session.tabId),
-    ),
-    openerTabIds,
-  );
+  if ((panel.reopeningBrowserByThreadKey[scopedThreadKey(threadRef)] ?? 0) === 0) {
+    panel.reconcileBrowserSurfaces(
+      threadRef,
+      sessions.map((session) => session.tabId),
+      new Set(
+        sessions
+          .filter((session) => isHiddenFromPanel(session, state.closingTabIds))
+          .map((session) => session.tabId),
+      ),
+      openerTabIds,
+      state.serverEpoch,
+    );
+  }
   if (panelTabId && !state.sessions[panelTabId]) {
     // The preview store picks its own fallback tab, which can differ from the panel's.
     const next = selectActiveRightPanelSurface(
@@ -190,6 +191,7 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
     if (
       before.sessions !== next.sessions ||
       before.listLoaded !== next.listLoaded ||
+      before.serverEpoch !== next.serverEpoch ||
       before.closingTabIds !== next.closingTabIds
     ) {
       followPreviewSessions(threadRef, next, before);
@@ -515,6 +517,15 @@ export function startAgentOpenedPreviews(): () => void {
       if (!followed.has(threadKey)) followed.set(threadKey, followThread(threadKey, threadRef));
     }
   };
+  const stopReopening = useRightPanelStore.subscribe((next, previous) => {
+    if (next.reopeningBrowserByThreadKey === previous.reopeningBrowserByThreadKey) return;
+    for (const [key, count] of Object.entries(previous.reopeningBrowserByThreadKey)) {
+      if (count > 0 && !next.reopeningBrowserByThreadKey[key]) {
+        const ref = appAtomRegistry.get(previewThreadRefsAtom).get(key);
+        if (ref) followPreviewSessions(ref, appAtomRegistry.get(previewStateAtom(key)));
+      }
+    }
+  });
   const stopIndex = appAtomRegistry.subscribe(previewThreadRefsAtom, followNewThreads, {
     immediate: true,
   });
@@ -526,6 +537,7 @@ export function startAgentOpenedPreviews(): () => void {
   });
   return () => {
     stopIndex();
+    stopReopening();
     stopDeviceWatches();
     for (const stop of followed.values()) stop();
   };

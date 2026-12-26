@@ -12,6 +12,7 @@ import {
   compileResolvedKeybindingsConfig,
   DEFAULT_RESOLVED_KEYBINDINGS,
 } from "@t3tools/shared/keybindings";
+import { LayoutPaneContext } from "~/layout/layoutPaneContext";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isElementOfAnyWindow, OwnerWindowContext } from "~/lib/ownerWindow";
 import { isPreviewFocused } from "~/lib/previewFocus";
@@ -147,6 +148,50 @@ function Chat(props: {
 
 // router: false because the chat shortcuts and the launcher stand-in never navigate.
 const options = { router: false } as const;
+
+it("routes typing and find to the focused pane while both chats stay mounted", async () => {
+  const leftKeys: string[] = [];
+  const rightKeys: string[] = [];
+  const leftFinds: string[] = [];
+  const rightFinds: string[] = [];
+  const panes = (focused: string) => (
+    <>
+      {["left", "right"].map((id) => (
+        <LayoutPaneContext
+          key={id}
+          value={{
+            tabId: id,
+            paneId: id,
+            split: true,
+            narrow: false,
+            leadingEdge: id === "left",
+            trailingEdge: id === "right",
+            focused: id === focused,
+            related: false,
+            visible: true,
+          }}
+        >
+          <Chat
+            composerKeys={id === "left" ? leftKeys : rightKeys}
+            finds={id === "left" ? leftFinds : rightFinds}
+          />
+        </LayoutPaneContext>
+      ))}
+    </>
+  );
+  await using screen = await render(panes("right"), options);
+  await userEvent.keyboard("a{Control>}f{/Control}");
+  expect(leftKeys).toEqual([]);
+  expect(rightKeys).toEqual(["a"]);
+  expect(leftFinds).toEqual([]);
+  expect(rightFinds).toEqual(["main"]);
+  await screen.rerender(panes("left"));
+  await userEvent.keyboard("b{Control>}f{/Control}");
+  expect(leftKeys).toEqual(["b"]);
+  expect(rightKeys).toEqual(["a"]);
+  expect(leftFinds).toEqual(["main"]);
+  expect(rightFinds).toEqual(["main"]);
+});
 
 it("leaves the launcher's letters to the launcher, in either case", async () => {
   const composerKeys: string[] = [];

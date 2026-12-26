@@ -19,6 +19,7 @@ import {
   type RightPanelSurface,
 } from "../rightPanelStore";
 import { useProject, useThreadWorkspace } from "../state/entities";
+import { threadlessSurfacesProjectRef, useThreadlessHome } from "../threadlessSurfaces";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -44,6 +45,7 @@ interface PersistentThreadTerminalDrawerProps {
   threadRef: { environmentId: EnvironmentId; threadId: ThreadId };
   threadId: ThreadId;
   active: boolean;
+  paneMode?: boolean;
   composerHeight: number;
   launchContext: PersistentTerminalLaunchContext | null;
   onTerminalOpenChange: (open: boolean) => void;
@@ -53,13 +55,14 @@ interface PersistentThreadTerminalDrawerProps {
   newShortcutLabel: string | undefined;
   closeShortcutLabel: string | undefined;
   keybindings: ResolvedKeybindingsConfig;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext: ((selection: TerminalContextSelection) => void) | undefined;
 }
 
 export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerminalDrawer({
   threadRef,
   threadId,
   active,
+  paneMode = false,
   composerHeight,
   launchContext,
   onTerminalOpenChange,
@@ -80,8 +83,10 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     ? scopeProjectRef(threadRef.environmentId, serverWorkspace.projectId)
     : draftThread
       ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
-      : null;
+      : threadlessSurfacesProjectRef(threadRef);
   const project = useProject(projectRef);
+  const home = useThreadlessHome(threadRef);
+  const root = project?.workspaceRoot ?? home;
   const terminalUiState = useTerminalUiStateStore((state) =>
     selectThreadTerminalUiState(state.terminalUiStateByThreadKey, threadRef),
   );
@@ -108,16 +113,18 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   const terminalLaunchLocationsById = new Map<string, TerminalLaunchLocationWithEnv>();
   for (const session of drawerTerminalSessions) {
     const summary = session.state.summary;
-    if (!project || !summary) continue;
+    if (!root || !summary) continue;
     const worktreePathForLaunch =
       launchContext !== null ? launchContext.worktreePath : summary.worktreePath;
     terminalLaunchLocationsById.set(session.target.terminalId, {
       cwd: launchContext?.cwd ?? summary.cwd,
       worktreePath: worktreePathForLaunch,
-      runtimeEnv: projectScriptRuntimeEnv({
-        project: { cwd: project.workspaceRoot },
-        worktreePath: worktreePathForLaunch,
-      }),
+      runtimeEnv: project
+        ? projectScriptRuntimeEnv({
+            project: { cwd: project.workspaceRoot },
+            worktreePath: worktreePathForLaunch,
+          })
+        : {},
     });
   }
   const serverOrderedTerminalIds = drawerTerminalSessions.map(
@@ -142,9 +149,9 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
   const effectiveWorktreePath = launchContext !== null ? launchContext.worktreePath : worktreePath;
   const cwd =
     launchContext?.cwd ??
-    (project
+    (root
       ? projectScriptCwd({
-          project: { cwd: project.workspaceRoot },
+          project: { cwd: root },
           worktreePath: effectiveWorktreePath,
         })
       : null);
@@ -195,10 +202,10 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
     if (!visible) {
       return;
     }
-    onAddTerminalContext(selection);
+    onAddTerminalContext?.(selection);
   };
 
-  if (!project || (!terminalUiState.terminalOpen && !active) || !cwd) {
+  if (!root || (!terminalUiState.terminalOpen && !active) || !cwd) {
     return null;
   }
 
@@ -208,6 +215,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
         inert={!visible}
         className={cn(
           "grid shrink-0 overflow-clip",
+          paneMode && "min-h-0 flex-1",
           active ? (visible ? "grid-rows-[1fr]" : "grid-rows-[0fr]") : "hidden",
           active &&
             "[[data-panel-animations=true]_&]:transition-[grid-template-rows] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
@@ -216,6 +224,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       >
         <div className="min-h-0 overflow-clip">
           <ThreadTerminalDrawer
+            mode={paneMode ? "pane" : "drawer"}
             threadRef={threadRef}
             threadId={threadId}
             cwd={cwd}
@@ -244,7 +253,7 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
             onActiveTerminalChange={activateTerminal}
             onCloseTerminal={closeTerminal}
             onHeightChange={setTerminalHeight}
-            onAddTerminalContext={handleAddTerminalContext}
+            onAddTerminalContext={onAddTerminalContext ? handleAddTerminalContext : undefined}
             terminalLabelsById={terminalLabelsById}
             terminalLaunchLocationsById={terminalLaunchLocationsById}
           />
@@ -260,7 +269,7 @@ export interface PersistentThreadTerminalPanelProps {
   surface: Extract<RightPanelSurface, { kind: "terminal" }>;
   launchContext: PersistentTerminalLaunchContext | null;
   keybindings: ResolvedKeybindingsConfig;
-  onAddTerminalContext: (selection: TerminalContextSelection) => void;
+  onAddTerminalContext: ((selection: TerminalContextSelection) => void) | undefined;
   onSplitTerminal: () => void;
   onSplitTerminalVertical: () => void;
   onNewTerminal: () => void;
@@ -296,8 +305,10 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
     ? scopeProjectRef(threadRef.environmentId, serverWorkspace.projectId)
     : draftThread
       ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
-      : null;
+      : threadlessSurfacesProjectRef(threadRef);
   const project = useProject(projectRef);
+  const home = useThreadlessHome(threadRef);
+  const root = project?.workspaceRoot ?? home;
   const knownTerminalSessions = useKnownTerminalSessions({
     environmentId: threadRef.environmentId,
     threadId: threadRef.threadId,
@@ -314,7 +325,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
   const cwd =
     launchContext?.cwd ??
     activeSummary?.cwd ??
-    (project ? projectScriptCwd({ project: { cwd: project.workspaceRoot }, worktreePath }) : null);
+    (root ? projectScriptCwd({ project: { cwd: root }, worktreePath }) : null);
   const runtimeEnv = project
     ? projectScriptRuntimeEnv({ project: { cwd: project.workspaceRoot }, worktreePath })
     : {};
@@ -325,7 +336,7 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
       knownTerminalSessions?.find((session) => session.target.terminalId === terminalId)?.state
         .summary ?? null;
     terminalLabelsById.set(terminalId, resolveTerminalSessionLabel(terminalId, summary, messages));
-    if (!project) continue;
+    if (!root) continue;
     const terminalWorktreePath = resolveTerminalWorktreePath({
       launchContext,
       summary,
@@ -336,18 +347,20 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         launchContext?.cwd ??
         summary?.cwd ??
         projectScriptCwd({
-          project: { cwd: project.workspaceRoot },
+          project: { cwd: root },
           worktreePath: terminalWorktreePath,
         }),
       worktreePath: terminalWorktreePath,
-      runtimeEnv: projectScriptRuntimeEnv({
-        project: { cwd: project.workspaceRoot },
-        worktreePath: terminalWorktreePath,
-      }),
+      runtimeEnv: project
+        ? projectScriptRuntimeEnv({
+            project: { cwd: project.workspaceRoot },
+            worktreePath: terminalWorktreePath,
+          })
+        : {},
     });
   }
 
-  if (!project || !cwd) return null;
+  if (!root || !cwd) return null;
 
   return (
     <Suspense fallback={null}>

@@ -36,7 +36,11 @@ import {
   DesktopPreviewWebviewConfigSchema,
   PreviewAnnotationSubmissionResultSchema,
 } from "@t3tools/contracts/ipc";
-import { PreviewForwardedShortcut, MAX_KEYBINDINGS_COUNT } from "@t3tools/contracts/keybindings";
+import {
+  KeybindingShortcut,
+  PreviewForwardedShortcut,
+  MAX_KEYBINDINGS_COUNT,
+} from "@t3tools/contracts/keybindings";
 import { PreviewCaptureFailure } from "@t3tools/contracts/previewCapture";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -87,6 +91,16 @@ const setForwardedShortcuts = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.preview.setForwardedShortcuts")(function* (shortcuts) {
     const manager = yield* PreviewManager.PreviewManager;
     yield* manager.setForwardedShortcuts(shortcuts);
+  }),
+});
+
+const setForwardedKeyChords = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_SET_FORWARDED_KEY_CHORDS_CHANNEL,
+  payload: Schema.Array(KeybindingShortcut).check(Schema.isMaxLength(MAX_KEYBINDINGS_COUNT)),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.setForwardedKeyChords")(function* (shortcuts) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.setForwardedKeyChords(shortcuts);
   }),
 });
 
@@ -566,6 +580,7 @@ const saveRecording = DesktopIpc.makeIpcMethod({
 
 export const methods = [
   setForwardedShortcuts,
+  setForwardedKeyChords,
   updateAnnotationVoice,
   createTab,
   closeTab,

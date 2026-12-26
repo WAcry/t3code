@@ -13,6 +13,8 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { GhosttyTerminalSurfaceOptions } from "@t3tools/terminal-ghostty/surface";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
+import { LayoutPaneContext } from "../layout/layoutPaneContext";
+import { focusTerminal, getTerminalFocusOwner } from "../lib/terminalFocus";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "@t3tools/terminal-ghostty/links";
@@ -338,6 +340,10 @@ vi.mock("../hooks/useSettings", async () => {
 });
 
 function Drawer(props: {
+  mode?: "panel" | "pane";
+  onNewTerminal?: () => void;
+  onSplitTerminal?: () => void;
+  onSplitTerminalVertical?: () => void;
   threadRef: ScopedThreadRef;
   cwd?: string;
   visible?: boolean;
@@ -359,9 +365,10 @@ function Drawer(props: {
       activeTerminalId={activeTerminalId}
       terminalGroups={[{ id: "group-1", terminalIds }]}
       activeTerminalGroupId="group-1"
-      onSplitTerminal={() => {}}
-      onSplitTerminalVertical={() => {}}
-      onNewTerminal={() => {}}
+      mode={props.mode ?? "drawer"}
+      onSplitTerminal={props.onSplitTerminal ?? (() => {})}
+      onSplitTerminalVertical={props.onSplitTerminalVertical ?? (() => {})}
+      onNewTerminal={props.onNewTerminal ?? (() => {})}
       onActiveTerminalChange={props.onActiveTerminalChange ?? (() => {})}
       onCloseTerminal={props.onCloseTerminal}
       onHeightChange={() => {}}
@@ -406,6 +413,93 @@ function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   useTerminalUiStateStore.setState(useTerminalUiStateStore.getInitialState());
   return { original, other };
 }
+
+it.each(["pane", "panel"] as const)(
+  "routes keyboard and deferred focus only to the active terminal surface (%s)",
+  async (mode) => {
+    const { other: threadRef } = setup();
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const onSplit = vi.fn();
+    const onVertical = vi.fn();
+    const onNew = vi.fn();
+    const onChange = vi.fn();
+    const bindings = compileResolvedKeybindingsConfig([...DEFAULT_KEYBINDINGS]);
+    const surface = (focused: boolean) => (
+      <div
+        data-layout-tab-id="tab"
+        data-layout-surface="terminal"
+        data-layout-pane-focused={focused ? "true" : undefined}
+      >
+        <LayoutPaneContext
+          value={{
+            tabId: "tab",
+            paneId: "pane",
+            split: true,
+            focused,
+            visible: true,
+            related: false,
+            narrow: false,
+            leadingEdge: false,
+            trailingEdge: true,
+          }}
+        >
+          <Drawer
+            threadRef={threadRef}
+            mode={mode}
+            terminalIds={["term-1", "term-2"]}
+            onCloseTerminal={() => {}}
+            onSplitTerminal={onSplit}
+            onSplitTerminalVertical={onVertical}
+            onNewTerminal={onNew}
+            onActiveTerminalChange={onChange}
+            keybindings={bindings}
+          />
+        </LayoutPaneContext>
+      </div>
+    );
+    await using screen = await render(surface(false));
+    const mount = fixture.surfaceMounts[0]!;
+    const shortcut = (key: string, code: string, modifiers: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        code,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      });
+      mount.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    focusTerminal(threadRef, "term-1");
+    expect(document.activeElement).not.toBe(mount);
+    await screen.rerender(surface(true));
+    expect(document.activeElement).toBe(mount);
+    expect(getTerminalFocusOwner()).toBe(mode === "panel" ? "right-panel" : "drawer");
+    expect(shortcut("d", "KeyD")).toBe(true);
+    expect(shortcut("D", "KeyD", { shiftKey: true })).toBe(true);
+    expect(shortcut("n", "KeyN")).toBe(true);
+    expect(shortcut("]", "BracketRight", { altKey: true })).toBe(true);
+    expect(onChange).toHaveBeenCalledWith("term-2");
+    expect(onVertical).toHaveBeenCalledTimes(1);
+    expect(onNew).toHaveBeenCalledTimes(1);
+
+    // DOM focus can still be here just after another pane takes the keyboard.
+    await screen.rerender(surface(false));
+    expect(getTerminalFocusOwner()).toBeNull();
+    expect(shortcut("d", "KeyD")).toBe(false);
+    expect(onSplit).toHaveBeenCalledTimes(1);
+    const find = new KeyboardEvent("keydown", {
+      key: "f",
+      code: "KeyF",
+      ctrlKey: true,
+      cancelable: true,
+    });
+    expect(fixture.surfaceOptions[0]!.beforeKey(find)).toBe(false);
+    expect(find.defaultPrevented).toBe(false);
+  },
+);
 
 it("accepts focus reports when a terminal finishes loading while focused", async () => {
   const { other: threadRef } = setup();

@@ -11,7 +11,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts/checkpointDiff";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ReviewBranchCommitsResult } from "@t3tools/contracts/review";
 import {
   ArrowRightIcon,
@@ -270,19 +270,24 @@ function useRetainedScopedValue<T>(
 }
 
 interface DiffPanelProps {
+  /** A layout pane may belong to a project or a server home without a chat. */
+  projectRef?: ScopedProjectRef | null;
+  folder?: string | null;
   mode?: DiffPanelMode;
   /**
    * The thread whose checkout is diffed; null for a new thread, whose draft names it. The chat
    * passes its own thread: the route names the main window's, and a thread pop-out is off it.
    */
   threadRef: ScopedThreadRef | null;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  composerDraftTarget: ScopedThreadRef | DraftId | undefined;
   workspaceMutationId: string | null;
   visible: boolean;
 }
 
 export default function DiffPanel({
   mode = "inline",
+  projectRef,
+  folder,
   threadRef,
   composerDraftTarget,
   workspaceMutationId,
@@ -331,7 +336,13 @@ export default function DiffPanel({
           projectId: serverThreadWorkspace.projectId,
           worktreePath: serverThreadWorkspace.worktreePath,
         }
-      : draftThread;
+      : threadRef && (projectRef || folder)
+        ? {
+            environmentId: threadRef.environmentId,
+            projectId: projectRef?.projectId,
+            worktreePath: null,
+          }
+        : draftThread;
   const panelThreadRef =
     threadRef ??
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);
@@ -346,7 +357,8 @@ export default function DiffPanel({
         }
       : null,
   );
-  const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
+  const activeCwd =
+    activeThread?.worktreePath ?? activeProject?.workspaceRoot ?? folder ?? undefined;
   const availableEditors = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
     (config) => config?.availableEditors,
@@ -400,11 +412,11 @@ export default function DiffPanel({
   );
   const taskFolderData = useRetainedScopedValue(taskFolderScopeKey, taskFolderQuery.data, !visible);
   const projectFoldersScopeKey =
-    tracksFolders && activeThread != null && threadWorktreePath === null
+    tracksFolders && activeThread?.projectId != null && threadWorktreePath === null
       ? JSON.stringify([activeThread.environmentId, activeThread.projectId])
       : null;
   const projectFoldersQuery = useEnvironmentQuery(
-    visible && tracksFolders && activeThread != null && threadWorktreePath === null
+    visible && tracksFolders && activeThread?.projectId != null && threadWorktreePath === null
       ? filesystemEnvironment.listFolders({
           environmentId: activeThread.environmentId,
           input: { projectId: activeThread.projectId },

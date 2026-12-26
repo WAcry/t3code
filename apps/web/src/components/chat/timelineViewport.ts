@@ -96,6 +96,7 @@ const WHEEL_SCROLL_WINDOW_MS = 150;
 export function attachTimelineViewport(
   scrollNode: HTMLElement,
   onFrameResize?: (frame: HTMLIFrameElement) => void,
+  ownsDocumentKeys?: () => boolean,
 ): TimelineViewport & {
   readonly dispose: () => void;
 } {
@@ -162,7 +163,7 @@ export function attachTimelineViewport(
   };
   // Clicking message text can leave DOM focus on body, and keyboard scrolling
   // bypasses wheel and pointer events, so scroll keys are heard app-wide.
-  // Body keys belong to the main timeline; a side chat's hears only its own.
+  // Body keys belong to the focused main timeline; a side chat's hears only its own.
   const handleKeyDown = (event: KeyboardEvent, consumed: boolean) => {
     cancelMiddleScroll();
     const shiftSpace = event.key === " " && event.shiftKey;
@@ -174,6 +175,7 @@ export function attachTimelineViewport(
       !isElementOfAnyWindow(event.target) ||
       (!scrollNode.contains(event.target) &&
         ((event.target !== doc.body && event.target !== doc.documentElement) ||
+          ownsDocumentKeys?.() === false ||
           isInSideChatPane(scrollNode))) ||
       event.isComposing ||
       event.altKey ||

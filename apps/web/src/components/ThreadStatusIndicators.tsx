@@ -51,6 +51,7 @@ import {
   type ReactNode,
   type AnimationEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactElement,
 } from "react";
 import { cn } from "../lib/utils";
@@ -542,6 +543,9 @@ function resolveThreadPullRequestBadgePresentation(
   };
 }
 
+/** A null URL represents the linked-items list on a multi-PR badge. */
+type PullRequestPress = (event: PointerEvent<HTMLElement>, url: string | null) => void;
+
 export function ThreadPullRequestBadgeControl({
   render,
   badge,
@@ -553,6 +557,7 @@ export function ThreadPullRequestBadgeControl({
   status,
   onOpenList,
   onOpenPullRequest,
+  onPressPullRequest,
   side,
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
@@ -565,6 +570,7 @@ export function ThreadPullRequestBadgeControl({
   status: PrStatusIndicator | null;
   onOpenList: () => void;
   onOpenPullRequest: (event: MouseEvent<HTMLElement>, url?: string) => void;
+  onPressPullRequest?: PullRequestPress | undefined;
   side?: ThreadLinkBadgeSide | undefined;
 }) {
   const m = useMessages();
@@ -583,6 +589,7 @@ export function ThreadPullRequestBadgeControl({
       pullRequests={pullRequests}
       onOpenList={onOpenList}
       onOpenPullRequest={onOpenPullRequest}
+      onPressPullRequest={onPressPullRequest}
       side={side}
     />
   );
@@ -600,6 +607,7 @@ function PullRequestBadge({
   pullRequests,
   onOpenList,
   onOpenPullRequest,
+  onPressPullRequest,
   side,
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
@@ -613,6 +621,7 @@ function PullRequestBadge({
   pullRequests: ReadonlyArray<ThreadPullRequestLink>;
   onOpenList: () => void;
   onOpenPullRequest: (event: MouseEvent<HTMLElement>, url?: string) => void;
+  onPressPullRequest?: PullRequestPress | undefined;
   side: ThreadLinkBadgeSide | undefined;
 }) {
   const onClick = opensList
@@ -625,7 +634,12 @@ function PullRequestBadge({
   const element = opensList ? (
     <button type="button" />
   ) : (
-    <a href={url} target="_blank" rel="noopener noreferrer" />
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      draggable={onPressPullRequest ? false : undefined}
+    />
   );
   const preloadTarget = opensList ? preloadThreadPullRequestsPanel : preloadPullRequestDetailPanel;
   const control = useRender({
@@ -635,7 +649,10 @@ function PullRequestBadge({
       "aria-label": presentation.label,
       onPointerEnter: preloadTarget,
       onFocus: preloadTarget,
-      onPointerDown: (event: MouseEvent<HTMLElement>) => event.stopPropagation(),
+      onPointerDown: (event: PointerEvent<HTMLElement>) => {
+        event.stopPropagation();
+        onPressPullRequest?.(event, opensList ? null : (url ?? null));
+      },
       onClick,
     },
   });
@@ -654,6 +671,7 @@ function PullRequestBadge({
           projectId={projectId}
           pullRequests={pullRequests}
           onOpenPullRequest={onOpenPullRequest}
+          onPressPullRequest={onPressPullRequest}
           onShowAll={onOpenList}
         />
       ) : number !== undefined && url !== undefined ? (
@@ -664,6 +682,7 @@ function PullRequestBadge({
             title={status?.tooltipTitle ?? presentation.label}
             presentation={presentation}
             onOpenPullRequest={onOpenPullRequest}
+            onPressPullRequest={onPressPullRequest}
           />
         </ul>
       ) : null}
@@ -839,12 +858,14 @@ export function ThreadPullRequestsMiniList({
   projectId,
   pullRequests,
   onOpenPullRequest,
+  onPressPullRequest,
   onShowAll,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
   pullRequests: ReadonlyArray<ThreadPullRequestLink>;
   onOpenPullRequest?: (event: MouseEvent<HTMLAnchorElement>, url: string) => void;
+  onPressPullRequest?: PullRequestPress | undefined;
   onShowAll?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -865,6 +886,7 @@ export function ThreadPullRequestsMiniList({
       projectId={projectId}
       line={line}
       onOpenPullRequest={onOpenPullRequest}
+      onPressPullRequest={onPressPullRequest}
     />
   );
   return (
@@ -931,11 +953,13 @@ function LinkedPullRequestMiniListItem({
   projectId,
   line,
   onOpenPullRequest,
+  onPressPullRequest,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId | null;
   line: PullRequestListLine;
   onOpenPullRequest: ((event: MouseEvent<HTMLAnchorElement>, url: string) => void) | undefined;
+  onPressPullRequest?: PullRequestPress | undefined;
 }) {
   const m = useMessages();
   const pr = useLinkedPullRequestStatus(environmentId, projectId, line.link)?.pr ?? null;
@@ -950,6 +974,7 @@ function LinkedPullRequestMiniListItem({
           : resolvePullRequestState({ state: pr.state, isDraft: pr.isDraft ?? false }, m)
       }
       onOpenPullRequest={onOpenPullRequest}
+      onPressPullRequest={onPressPullRequest}
     />
   );
 }
@@ -960,12 +985,14 @@ function ThreadPullRequestMiniListItem({
   title,
   presentation,
   onOpenPullRequest,
+  onPressPullRequest,
 }: {
   number: number;
   url: string;
   title: string;
   presentation: Pick<ThreadPullRequestBadgePresentation, "Icon" | "toneClassName"> | null;
   onOpenPullRequest?: ((event: MouseEvent<HTMLAnchorElement>, url: string) => void) | undefined;
+  onPressPullRequest?: PullRequestPress | undefined;
 }) {
   const Icon = presentation?.Icon ?? PullRequestGlyph.pullRequest;
   const content = (
@@ -990,7 +1017,11 @@ function ThreadPullRequestMiniListItem({
           className="flex min-w-0 items-center gap-2 rounded-sm px-1 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           onPointerEnter={preloadPullRequestDetailPanel}
           onFocus={preloadPullRequestDetailPanel}
-          onPointerDown={(event) => event.stopPropagation()}
+          draggable={onPressPullRequest ? false : undefined}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            onPressPullRequest?.(event, url);
+          }}
           onClick={(event) => onOpenPullRequest(event, url)}
         >
           {content}

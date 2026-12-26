@@ -1,4 +1,6 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
+import { publishThreadChatBridge, type ThreadChatBridge } from "../../layout/threadSurfaceBridge";
 
 import {
   type ThreadWorkspace,
@@ -65,4 +67,31 @@ export function ThreadFilePreviewDialogHost(
       workspaceMutationId={useThreadFilesMutationId(workspace.detailRef, filesHead)}
     />
   );
+}
+
+/** Surface tabs share the chat's workspace revisions and draft while it is mounted. */
+export function ThreadChatBridgeHost({
+  threadRef,
+  workspace,
+  filesHead,
+  bridge,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly workspace: ThreadWorkspace;
+  readonly filesHead: string | null;
+  readonly bridge: Omit<ThreadChatBridge, "workspaceMutationId" | "workspaceRevision">;
+}) {
+  const workspaceMutationId = useThreadFilesMutationId(workspace.detailRef, filesHead);
+  const workspaceRevision = useThreadWorkspaceRevision(workspace);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the mounted chat to the external surface registry and releases it on cleanup
+  useEffect(
+    () =>
+      publishThreadChatBridge(threadRef, {
+        ...bridge,
+        workspaceMutationId,
+        workspaceRevision,
+      }),
+    [threadRef, bridge, workspaceMutationId, workspaceRevision],
+  );
+  return null;
 }

@@ -1,3 +1,4 @@
+import { closeLayoutProject } from "../layout/layoutActions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -45,6 +46,7 @@ export function useRemoveClonedProject() {
       viewingDraft?.environmentId === projectRef.environmentId &&
       viewingDraft.projectId === projectRef.projectId;
     releaseProjectDraftUploads(projectRef);
+    closeLayoutProject(projectRef);
     const projectDraft = draftStore.getDraftThreadByProjectRef(projectRef);
     if (projectDraft) draftStore.clearDraftThread(projectDraft.draftId);
     draftStore.clearProjectDraftThreadId(projectRef);

@@ -12,6 +12,9 @@ export function getTerminalFocusOwner(doc: Document = document): TerminalFocusOw
   const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement)) return null;
   if (!activeElement.isConnected) return null;
+  // DOM focus can lag behind a keyboard-driven pane switch.
+  const tab = activeElement.closest("[data-layout-tab-id]");
+  if (tab && tab.getAttribute("data-layout-pane-focused") !== "true") return null;
   const owner = activeElement.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
   if (owner === "drawer" || owner === "right-panel") return owner;
   return null;
@@ -238,7 +241,12 @@ export function restoreFocusOnThreadEnter(
       focusTerminal(threadRef, previous.terminalId);
     } else content.focusComposer();
   };
-  if (requestedByHandler) remember();
+  // A pointer may have already placed focus inside the newly selected pane.
+  // Keep that choice even when the thread last had a terminal focused.
+  const area = content.root.ownerDocument.activeElement?.closest("[data-workspace-area]");
+  const tab = area?.closest("[data-layout-tab-id]");
+  if (requestedByHandler || (tab && content.root.closest("[data-layout-tab-id]") === tab))
+    remember();
   else restore();
   const reentry = { threadKey, doc: content.root.ownerDocument, restore };
   reentryTargets.add(reentry);

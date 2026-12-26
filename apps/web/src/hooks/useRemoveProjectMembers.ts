@@ -1,3 +1,4 @@
+import { closeLayoutProject } from "../layout/layoutActions";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -115,14 +116,13 @@ export function useRemoveProjectMembers() {
         }
       }
       // After the move, so only drafts that go with the checkout lose their files.
-      releaseProjectDraftUploads(
-        projectRef,
-        projectThreads.flatMap((thread) =>
-          thread.environmentId === member.environmentId && thread.projectId === member.id
-            ? [scopeThreadRef(thread.environmentId, thread.id)]
-            : [],
-        ),
+      const removedThreads = projectThreads.flatMap((thread) =>
+        thread.environmentId === member.environmentId && thread.projectId === member.id
+          ? [scopeThreadRef(thread.environmentId, thread.id)]
+          : [],
       );
+      releaseProjectDraftUploads(projectRef, removedThreads);
+      closeLayoutProject(projectRef, removedThreads);
       draftStore.clearProjectDraftThreadId(projectRef);
     }
 

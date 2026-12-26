@@ -26,6 +26,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 }));
 
 import { render } from "../../../test/render";
+import { LayoutPaneContext } from "../../layout/layoutPaneContext";
 import { ChatHeader } from "./ChatHeader";
 
 function header(title: string) {
@@ -90,6 +91,49 @@ it.each(["blur", "Enter"] as const)(
     expect(persisted.title).toBe("My edited title");
   },
 );
+
+it("keeps a tab's thread menu and origin menu separate inside a split pane", async () => {
+  openMenu.mockClear();
+  const openOrigin = vi.fn();
+  await using screen = await render(
+    <LayoutPaneContext
+      value={{
+        tabId: "chat-tab",
+        paneId: "right-pane",
+        split: true,
+        narrow: false,
+        leadingEdge: false,
+        trailingEdge: true,
+        focused: true,
+        related: false,
+        visible: true,
+      }}
+    >
+      <ChatHeader
+        activeThreadEnvironmentId={EnvironmentId.make("environment")}
+        activeThreadId={ThreadId.make("thread")}
+        activeThreadTitle="Child thread"
+        isServerThread
+        activeProject={null}
+        originTitle="Parent thread"
+        originDescription="Open parent thread: Parent thread"
+        onOpenOrigin={openOrigin}
+        originThreadEnvironmentId={EnvironmentId.make("environment")}
+        originThreadId={ThreadId.make("parent")}
+        rightPanelOpen={false}
+      />
+    </LayoutPaneContext>,
+  );
+  const origin = screen.getByRole("button", { name: "Open parent thread: Parent thread" });
+  await origin.click();
+  expect(openOrigin).toHaveBeenCalledOnce();
+  await origin.click({ button: "right" });
+  expect(openMenu).toHaveBeenLastCalledWith("parent");
+  const title = screen.getByRole("button", { name: "Thread actions for Child thread" });
+  await expect.element(title).toHaveAttribute("data-layout-pane-tab", "chat-tab");
+  await title.click({ button: "right" });
+  expect(openMenu).toHaveBeenLastCalledWith("thread");
+});
 
 it("does not open the current thread's menu when the parent is right-clicked", async () => {
   openMenu.mockClear();

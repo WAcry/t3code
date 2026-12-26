@@ -157,6 +157,18 @@ describe("thread focus restoration", () => {
     },
   );
 
+  it("keeps a click in the chat pane ahead of a remembered terminal", () => {
+    using thread = mountThread("click-into-pane");
+    thread.root.dataset.layoutTabId = "chat";
+    using drawer = thread.mountTerminal("drawer");
+    const leave = thread.enter();
+    drawer.input.focus();
+    leave();
+    thread.composer.focus();
+    using _leaveAgain = { [Symbol.dispose]: thread.enter() };
+    expect(document.activeElement).toBe(thread.composer);
+  });
+
   it("keeps an explicit terminal navigation request ahead of remembered composer focus", () => {
     using thread = mountThread("explicit-reveal");
     using _drawer = thread.mountTerminal("drawer");

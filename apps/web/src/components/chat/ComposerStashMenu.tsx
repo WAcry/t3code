@@ -14,6 +14,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, type TextDirection } from "~/textDirection";
+import { useLayoutPaneFocusedRef } from "../../layout/layoutPaneContext";
 import { type PromptStashEntry } from "../../promptStashStore";
 import { ComposerBanner } from "./ComposerBanner";
 import { modelMentionKey, modelMentionKeysAtom } from "./ModelMentionChip";
@@ -150,6 +151,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
   const { entries, stashShortcutLabel, composerFormRef, onRestore, onDelete, onClose } = props;
   const modelKeys = useAtomValue(modelMentionKeysAtom(props.environmentId ?? ""));
   const view = useOwnerWindow();
+  const paneFocusedRef = useLayoutPaneFocusedRef();
   const gt = useGT();
   const m = useMessages();
   const [highlightedId, setHighlightedId] = useState<string | null>(entries[0]?.id ?? null);
@@ -173,6 +175,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
   });
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (!paneFocusedRef.current) return;
     if (event.isComposing || event.keyCode === 229) return;
     const drawer = drawerRef.current;
     if (!drawer) return;
@@ -254,6 +257,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
   });
 
   const focusOnOpen = useEffectEvent(() => {
+    if (!paneFocusedRef.current) return;
     const drawer = drawerRef.current;
     const active = view.document.activeElement as HTMLElement | null;
     if (!drawer || !active || active === view.document.body || drawer.contains(active)) return;

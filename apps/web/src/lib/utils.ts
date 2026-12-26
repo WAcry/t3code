@@ -12,7 +12,24 @@ import type { MessageResolver } from "../i18n/messages";
 // treat text-2xs or bg-composer-seam-below as colors.
 const twMerge = extendTailwindMerge({
   extend: {
-    theme: { text: ["2xs", "3xs", "4xs", "5xs"] },
+    theme: {
+      text: [
+        "2xs",
+        "3xs",
+        "4xs",
+        "5xs",
+        "title",
+        "prompt",
+        "control",
+        "label",
+        "body",
+        "meta",
+        "caption",
+        "micro",
+      ],
+      radius: ["badge", "row", "item", "control", "card", "joined", "pane"],
+      shadow: ["drag-label"],
+    },
     classGroups: { "bg-image": [{ bg: ["composer-seam-below", "composer-seam-above"] }] },
   },
 });

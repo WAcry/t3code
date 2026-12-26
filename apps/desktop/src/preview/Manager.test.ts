@@ -804,6 +804,66 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect.each(["darwin", "win32", "linux"] as const)(
+    "forwards layout keydowns from a focused guest to its own host on %s",
+    (platform) =>
+      withManager(
+        (manager) =>
+          Effect.gen(function* () {
+            const preview = makeFaviconWebContents();
+            const send = vi.fn();
+            Object.assign(preview.webContents, {
+              hostWebContents: { isDestroyed: () => false, send },
+            });
+            fromId.mockReturnValue(preview.webContents);
+            yield* manager.createTab("tab_layout");
+            yield* manager.registerWebview("tab_layout", 42);
+            yield* manager.setForwardedKeyChords([parseKeybindingShortcut("mod+alt+z")!]);
+            const beforeInput = preview.listeners.get("before-input-event")!;
+            const key = {
+              type: "keyDown",
+              key: "z",
+              code: "KeyY",
+              meta: platform === "darwin",
+              control: platform !== "darwin",
+              alt: true,
+              shift: false,
+            };
+            const press = (overrides: Partial<Electron.Input> = {}) => {
+              const preventDefault = vi.fn();
+              beforeInput({ preventDefault } as never, { ...key, ...overrides } as never);
+              return preventDefault;
+            };
+            expect(press()).toHaveBeenCalledOnce();
+            expect(send).toHaveBeenCalledExactlyOnceWith("desktop:preview-forwarded-key-chord", {
+              key: "z",
+              code: "KeyY",
+              metaKey: key.meta,
+              ctrlKey: key.control,
+              altKey: true,
+              shiftKey: false,
+            });
+            expect(press({ isAutoRepeat: true })).toHaveBeenCalledOnce();
+            expect(press({ key: "y", code: "KeyZ" })).not.toHaveBeenCalled();
+            expect(press({ isComposing: true })).not.toHaveBeenCalled();
+            expect(press({ type: "keyUp" })).not.toHaveBeenCalled();
+            yield* manager.setForwardedShortcuts([
+              { command: "preview.find", shortcut: parseKeybindingShortcut("mod+alt+z")! },
+            ]);
+            expect(press()).not.toHaveBeenCalled();
+            expect(send).toHaveBeenCalledTimes(1);
+            yield* manager.setForwardedShortcuts([]);
+            yield* manager.setForwardedKeyChords([]);
+            expect(press()).not.toHaveBeenCalled();
+            yield* manager.setForwardedKeyChords([parseKeybindingShortcut("mod+alt+z")!]);
+            Object.assign(preview.webContents, { focusedFrame: null });
+            expect(press()).not.toHaveBeenCalled();
+            expect(send).toHaveBeenCalledTimes(1);
+          }),
+        platform,
+      ),
+  );
+
   effectIt.effect("keeps editing and forwarded shortcuts in whichever tab holds focus", () =>
     withManager((manager) =>
       Effect.gen(function* () {
@@ -870,7 +930,17 @@ describe("PreviewManager", () => {
         yield* manager.setForwardedShortcuts([
           { command: "thread.copyReference", shortcut: parseKeybindingShortcut("mod+shift+c")! },
         ]);
-        beforeInput({ preventDefault } as never, { ...key, key: "C", shift: true } as never);
+        const copyKey = { ...key, key: "C", code: "KeyC", shift: true };
+        // A layout gets one keydown to resolve the focused pane. Closing it restores menu routing.
+        yield* manager.setForwardedKeyChords([parseKeybindingShortcut("mod+shift+c")!]);
+        beforeInput({ preventDefault } as never, copyKey as never);
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+          "desktop:preview-forwarded-key-chord",
+          expect.objectContaining({ key: "C", code: "KeyC" }),
+        );
+        send.mockClear();
+        yield* manager.setForwardedKeyChords([]);
+        beforeInput({ preventDefault } as never, copyKey as never);
         expect(focus).toHaveBeenCalledOnce();
         expect(send).toHaveBeenLastCalledWith("desktop:menu-action", "thread.copyReference");
         expect(focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);

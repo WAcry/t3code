@@ -18,7 +18,7 @@ import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/threa
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 
@@ -76,6 +76,8 @@ function failureToast(title: string, error: unknown, m: M) {
   );
 }
 
+const NEW_SIDE_CHAT_MENU_ID = "thread:new-side-chat";
+
 export function useThreadActionMenu(input: {
   readonly threadRef: ScopedThreadRef | null;
   /** Null where the caller has no project at hand; the thread's own is then looked up. */
@@ -86,9 +88,23 @@ export function useThreadActionMenu(input: {
   readonly canShareWithGuest: boolean;
   /** Only where the menu belongs to the open thread, which is what the shortcuts act on. */
   readonly shortcutLabel?: ThreadActionMenuState["shortcutLabel"];
+  /** Tab actions prepended to the thread menu, read when it opens. */
+  readonly leadingItems?: () => readonly ContextMenuItem<string>[];
+  readonly onLeadingAction?: (id: string) => void;
+  readonly onNewSideChat?: (() => void) | undefined;
 }) {
   const m = useMessages();
-  const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
+  const {
+    threadRef,
+    projectCwd,
+    onStartRename,
+    onFind,
+    canShareWithGuest,
+    shortcutLabel,
+    leadingItems,
+    onLeadingAction,
+    onNewSideChat,
+  } = input;
   const router = useRouter();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -461,9 +477,33 @@ export function useThreadActionMenu(input: {
         );
         return;
       }
-      const clicked = await settlePromise(() => api.contextMenu.show(menu.items, position, source));
+      const leading = leadingItems?.() ?? [];
+      const leadingIds = new Set(leading.map((item) => item.id));
+      const sideChatItems: ContextMenuItem<string>[] = onNewSideChat
+        ? [{ id: NEW_SIDE_CHAT_MENU_ID, label: m(msg("New side chat")), icon: "messages-square" }]
+        : [];
+      const menuItems: ContextMenuItem<string>[] = [
+        ...sideChatItems,
+        ...leading.map((item, index) =>
+          index === 0 && sideChatItems.length > 0 ? { ...item, separatorBefore: true } : item,
+        ),
+        ...menu.items.map((item, index) =>
+          index === 0 && (leading.length > 0 || sideChatItems.length > 0)
+            ? { ...item, separatorBefore: true }
+            : item,
+        ),
+      ];
+      const clicked = await settlePromise(() => api.contextMenu.show(menuItems, position, source));
       if (clicked._tag === "Failure" || clicked.value === null) return;
-      await menu.run(clicked.value);
+      if (clicked.value === NEW_SIDE_CHAT_MENU_ID) {
+        onNewSideChat?.();
+        return;
+      }
+      if (leadingIds.has(clicked.value)) {
+        onLeadingAction?.(clicked.value);
+        return;
+      }
+      await menu.run(clicked.value as ThreadActionMenuId);
     })();
   };
 

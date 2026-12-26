@@ -31,6 +31,26 @@ describe("attachTimelineViewport", () => {
     ]);
   });
 
+  it("routes document navigation to the focused pane without detaching the timeline", async () => {
+    await using screen = await render(<div data-testid="timeline" />, { router: false });
+    const timeline = screen.getByTestId("timeline").element() as HTMLElement;
+    let focused = false;
+    const viewport = attachTimelineViewport(timeline, undefined, () => focused);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const navigations: unknown[] = [];
+    viewport.subscribe((navigation) => navigations.push(navigation));
+
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "PageUp" }));
+    timeline.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Home" }));
+    focused = true;
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "PageDown" }));
+
+    expect(navigations).toEqual([
+      { source: "key", key: "Home", direction: "up" },
+      { source: "key", key: "PageDown", direction: "down" },
+    ]);
+  });
+
   it("reports a scrollbar press but not a click on the scroller's empty padding", async () => {
     await using screen = await render(
       <div

@@ -10,6 +10,8 @@ import type { ComposerAttachmentInsertion } from "@t3tools/client-runtime/compos
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { isPreviewFocused } from "../../lib/previewFocus";
+import { useLayoutPane } from "../../layout/layoutPaneContext";
+import { useComposerHandleContext } from "../../composerHandleContext";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
   draftRuntimeModeLimitsInstance,
@@ -1500,7 +1502,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRevertingCheckpointRef.current = isRevertingCheckpoint;
   });
 
-  const backgroundThread = use(BackgroundThreadContext);
+  // Only the focused pane can receive window-level dictation and paste shortcuts.
+  const { focused, related } = useLayoutPane();
+  const paletteComposerRef = useComposerHandleContext();
+  const backgroundThread = use(BackgroundThreadContext) || !focused;
   const hiddenThread = use(HiddenThreadContext);
   // The window that shows this composer: a thread pop-out's keys and focus are its own.
   const view = useOwnerWindow();
@@ -4626,7 +4631,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadRef.environmentId === environmentId && threadRef.threadId === activeThreadId;
 
   useImperativeHandle(
-    composerRef,
+    (handle: ChatComposerHandle | null) => {
+      // The palette follows focus. Pending sends keep this pane's own composer handle.
+      composerRef.current = handle;
+      if ((focused || related) && paletteComposerRef) paletteComposerRef.current = handle;
+    },
     () => ({
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();

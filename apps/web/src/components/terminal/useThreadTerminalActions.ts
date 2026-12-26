@@ -9,6 +9,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import { randomUUID } from "~/lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { useProject, useThreadWorkspace } from "../../state/entities";
+import { threadlessSurfacesProjectRef, useThreadlessHome } from "../../threadlessSurfaces";
 import { readEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { useKnownTerminalSessions } from "../../state/terminalSessions";
@@ -37,8 +38,9 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
       ? scopeProjectRef(threadRef.environmentId, serverWorkspace.projectId)
       : draftThread
         ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
-        : null;
+        : threadlessSurfacesProjectRef(threadRef);
   const project = useProject(projectRef);
+  const home = useThreadlessHome(threadRef);
   const threadWorktreePath = serverWorkspace?.worktreePath ?? draftThread?.worktreePath ?? null;
   const knownSessions = useKnownTerminalSessions({
     environmentId: threadRef?.environmentId ?? null,
@@ -80,7 +82,9 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
           }),
           worktreePath: threadWorktreePath,
         }
-      : null;
+      : home
+        ? { cwd: home, worktreePath: null }
+        : null;
 
   /** place mounts the destination before the server open resolves. */
   const launchTerminal = (input: {
@@ -91,7 +95,7 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     readonly stopOnSettle?: boolean;
     readonly size?: { readonly cols: number; readonly rows: number };
   }) => {
-    if (!threadRef || !canWrite() || !project) return null;
+    if (!threadRef || !canWrite() || (!project && !home)) return null;
     const location = input.location ?? defaultLaunchLocation();
     if (!location) return null;
     const terminalId = input.terminalId ?? allocateTerminalId();
@@ -103,11 +107,13 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         terminalId,
         cwd: location.cwd,
         ...(location.worktreePath !== null ? { worktreePath: location.worktreePath } : {}),
-        env: projectScriptRuntimeEnv({
-          project: { cwd: project.workspaceRoot },
-          worktreePath: location.worktreePath,
-          ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
-        }),
+        env: project
+          ? projectScriptRuntimeEnv({
+              project: { cwd: project.workspaceRoot },
+              worktreePath: location.worktreePath,
+              ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
+            })
+          : (input.extraEnv ?? {}),
         ...input.size,
         ...(input.stopOnSettle !== undefined ? { stopOnSettle: input.stopOnSettle } : {}),
       },
