@@ -60,6 +60,6 @@ gh workflow run fork-nightly.yml --repo WAcry/t3code --ref main -f publish=true 
 
 ## GitHub Actions 故障排查
 
-普通 CI 在 fork 上使用 GitHub 托管的 Ubuntu 和 macOS runner。上游增加 CI job 时检查新 job 的 runner 标签。可在 `Changes` job 的 “Set up job” 步骤核对实际分配结果。 [普通 CI](https://github.com/WAcry/t3code/actions/workflows/ci.yml)
+本 fork 的普通 CI 使用 GitHub 托管的 Ubuntu runner，跳过依赖 macOS 的移动端原生静态检查。发布工作流在 Linux 上构建，在 Linux 和 Windows 上验证对应架构的产物。上游增加 CI job 时检查新 job 的 runner 标签。可在 `Changes` job 的 “Set up job” 步骤核对实际分配结果。 [普通 CI](https://github.com/WAcry/t3code/actions/workflows/ci.yml)
 
 如果推送后没有运行记录，手动触发返回 HTTP 422 `Actions has been disabled for this repository`，仓库管理员应查看 Actions 首页。即使 API 显示 `enabled: true`，首页也可能有 `Workflows on this fork have been disabled` 提示。点击 `I understand my workflows, go ahead and re-enable them` 后重新触发。 [Actions 首页](https://github.com/WAcry/t3code/actions)

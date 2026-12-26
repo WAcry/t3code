@@ -1,19 +1,19 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts/browserProfile";
+import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render, act } from "../../../test/render";
+import { render } from "../../../test/render";
 
 import type { PreviewableServer } from "./useDiscoveredLocalServers";
 
@@ -41,7 +41,6 @@ const mocks = vi.hoisted(() => ({
   servers: [] as PreviewableServer[],
   recordingTabIds: new Set<string>(),
   recordingRuntimeTabId: null as string | null,
-  profileId: undefined as string | undefined,
   recordVisitForThread: vi.fn(),
   captureScreenshot: vi.fn(),
   stopBrowserRecording: vi.fn(),
@@ -148,7 +147,6 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
               tabId: "tab-1",
               runtime: mocks.nativeServerTab || mocks.streamedServerTab ? "server" : "desktop",
               navStatus: { _tag: "Success", url: "http://example.com/", title: "Example" },
-              ...(mocks.profileId !== undefined ? { profileId: mocks.profileId } : {}),
               canGoBack: false,
               canGoForward: false,
               updatedAt: "2026-07-13T00:00:00.000Z",
@@ -156,9 +154,23 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
           },
   })) as never,
 }));
+vi.mock(import("~/connection/catalog"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original();
+  const catalogValueAtom = Atom.make({
+    isReady: true,
+    entries: new Map([[EnvironmentId.make("environment-1"), { target: { label: "WSL" } }]]),
+  });
+  return {
+    ...actual,
+    environmentCatalog: {
+      ...actual.environmentCatalog,
+      catalogValueAtom: catalogValueAtom as never,
+    },
+  };
+});
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironment: (() => ({ label: "WSL" })) as never,
   useEnvironmentHttpBaseUrl: () => "http://172.25.85.75:3773",
   usePrimaryEnvironmentId: () => null,
 }));
@@ -206,9 +218,6 @@ import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { PreviewView } from "./PreviewView";
 import { ToastProvider } from "~/components/ui/toast";
-import { useLayoutStore } from "~/layout/layoutStore";
-import { createLayoutState } from "~/layout/layoutModel";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { ComposerHandleContext } from "~/composerHandleContext";
 import type { ChatComposerHandle } from "../chat/ChatComposer";
 
@@ -248,39 +257,15 @@ function setup() {
   mocks.servers = [];
   mocks.recordingTabIds = new Set();
   mocks.recordingRuntimeTabId = null;
-  mocks.profileId = undefined;
   useComposerDraftStore.setState({
     addPreviewAnnotation: mocks.addPreviewAnnotation,
     addImage: mocks.addImage,
   });
   usePreviewMiniPlayerStore.setState({ byThreadKey: {} });
   useBrowserPointerStore.setState({ byTabId: {} });
-  useLayoutStore.setState({ layout: createLayoutState() });
 }
 
 describe("PreviewView", () => {
-  it("offers floating only while the owning chat is open", async () => {
-    setup();
-    await using _screen = await render(view());
-    const float = page.getByRole("button", { name: "Float preview over chat" });
-    await expect.element(float).not.toBeInTheDocument();
-
-    await act(() => {
-      useLayoutStore.getState().openTab({
-        kind: "chat",
-        target: { kind: "server", threadRef: TEST_THREAD_REF },
-      });
-    });
-    await expect.element(float).toBeVisible();
-    await userEvent.click(float);
-    // Floating is one way: the button does not turn into Close.
-    await expect.element(float).toHaveAttribute("aria-pressed", "false");
-    expect(usePreviewMiniPlayerStore.getState().byThreadKey).not.toEqual({});
-
-    await act(() => useLayoutStore.setState({ layout: createLayoutState() }));
-    await expect.element(float).not.toBeInTheDocument();
-  });
-
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"
@@ -308,7 +293,7 @@ describe("PreviewView", () => {
     setup();
     const artifact = savedCapture(capture.kind);
     const attachFilesToThread = vi.fn(async (_threadRef: unknown, _files: File[]) => true);
-    const attachmentLimitFor = vi.fn(() => ({ maxBytes: 1024 }));
+    const attachmentLimitFor = vi.fn(() => ({ maxBytes: 1024, indirectRoute: null }));
     await using _screen = await renderWithComposer({ attachFilesToThread, attachmentLimitFor });
     await userEvent.click(page.getByRole("button", { name: capture.capture }));
     await expect.element(page.getByText(capture.saved)).toBeVisible();
@@ -334,19 +319,19 @@ describe("PreviewView", () => {
     expect(mocks.readArtifact).toHaveBeenCalledOnce();
   });
 
-  it("does not persist the URL of an incognito browser tab", async () => {
+  it("disables Float preview over chat on an idle server tab until a page loads", async () => {
     setup();
-    mocks.profileId = INCOGNITO_BROWSER_PROFILE_ID;
-    const rememberSpy = vi.spyOn(useRightPanelStore.getState(), "rememberBrowserUrl");
-    using _restore = { [Symbol.dispose]: () => rememberSpy.mockRestore() };
+    mocks.idleServerTab = true;
+    await using screen = await render(view());
+    await expect
+      .element(page.getByRole("button", { name: "Float preview over chat" }))
+      .toBeDisabled();
 
-    await using _screen = await render(view());
-    expect(rememberSpy).not.toHaveBeenCalled();
-
-    mocks.profileId = DEFAULT_BROWSER_PROFILE_ID;
-    await using _normal = await render(
-      <PreviewView threadRef={TEST_THREAD_REF} tabId="tab-1" visible />,
-    );
-    expect(rememberSpy).toHaveBeenCalledWith(TEST_THREAD_REF, "tab-1", "http://example.com/");
+    mocks.idleServerTab = false;
+    mocks.streamedServerTab = true;
+    await screen.rerender(view());
+    await expect
+      .element(page.getByRole("button", { name: "Float preview over chat" }))
+      .toBeEnabled();
   });
 });

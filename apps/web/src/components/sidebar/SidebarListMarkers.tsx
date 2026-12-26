@@ -118,9 +118,7 @@ export function SidebarSectionHeader(props: {
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
-  /** Keeps the header's layout space while removing it from keyboard and accessibility trees. */
-  concealed?: boolean;
-  toggle: { expanded: boolean; onToggle: (header: HTMLElement) => void } | null;
+  toggle: { expanded: boolean; onToggle: () => void };
 }) {
   const shelf =
     props.marker === "working-header"
@@ -135,18 +133,12 @@ export function SidebarSectionHeader(props: {
       className={cn("relative mx-0.5 h-8", props.className)}
     >
       <CollapsibleSectionHeader
-        data-sidebar-row={`shelf:${shelf}`}
-        aria-hidden={props.concealed ? true : undefined}
-        tabIndex={props.concealed ? -1 : undefined}
-        // A click must not focus the toggle: Chromium shows the focus ring on
-        // a clicked button once any key is pressed, even a lone modifier.
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={(event) => props.toggle?.onToggle(event.currentTarget)}
-        disabled={props.toggle === null}
-        expanded={props.toggle?.expanded}
-        tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "shelf"}
-        data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="text-meta tabular-nums">{props.count}</span>}
+        data-sidebar-row={props.count > 0 ? `shelf:${shelf}` : undefined}
+        onClick={props.count > 0 ? props.toggle.onToggle : undefined}
+        expanded={props.count > 0 ? props.toggle.expanded : undefined}
+        tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
+        data-testid={props.count > 0 ? `sidebar-${shelf}-shelf-toggle` : undefined}
+        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >
         {props.label}
       </CollapsibleSectionHeader>

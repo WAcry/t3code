@@ -148,7 +148,7 @@ export function LayoutOnboarding() {
         <DialogPopup className="max-w-[1000px]" bottomStickOnMobile={false}>
           <div className="flex min-h-0 flex-col gap-6 overflow-y-auto p-8">
             <div className="flex flex-col gap-2">
-              <DialogTitle render={<h1 />} size="page">
+              <DialogTitle render={<h1 />}>
                 <T>Tabs, side by side</T>
               </DialogTitle>
               <DialogDescription>
@@ -186,7 +186,7 @@ export function LayoutOnboarding() {
             </div>
             <div className="flex justify-end gap-2">
               <Button
-                size="standard"
+                size="default"
                 onClick={() => {
                   setLearnedBeforeTour(learned);
                   setStep(0);
@@ -194,7 +194,7 @@ export function LayoutOnboarding() {
               >
                 <T>Show me</T>
               </Button>
-              <Button size="standard" variant="secondary" onClick={finish}>
+              <Button size="default" variant="secondary" onClick={finish}>
                 <T>Got it</T>
               </Button>
             </div>
@@ -249,12 +249,12 @@ export function LayoutOnboarding() {
                 </Badge>
               ) : null}
             </span>
-            <Button size="standard" variant="ghost-muted" onClick={finish}>
+            <Button size="default" variant="ghost" onClick={finish}>
               <T>Skip</T>
             </Button>
             <Button
               ref={nextRef}
-              size="standard"
+              size="default"
               onClick={() => {
                 if (step === 4) finish();
                 else setStep(step + 1);

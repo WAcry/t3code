@@ -33,7 +33,7 @@ function LayoutPageFailure({
   const { Icon, label } = workspacePage(kind);
   const title = m(label);
   return (
-    <SidebarInset variant="pane" className="h-full min-h-0 overflow-hidden overscroll-y-none">
+    <SidebarInset className="h-full min-h-0 overflow-hidden overscroll-y-none">
       <div className="pane-mobile-chrome flex min-h-0 min-w-0 flex-1 flex-col">
         <SettingsPaneHeader transparent>
           <SettingsTabNotch

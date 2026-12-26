@@ -170,7 +170,7 @@ function UnseenPeekDot({ side, tabId }: { side: "left" | "right"; tabId: string 
   return (
     <Button
       variant="ghost"
-      size="icon-fixed-xs"
+      size="icon-xs"
       aria-label={side === "left" ? gt`New pane to the left` : gt`New pane to the right`}
       data-layout-unseen-peek={side}
       className={cn(
@@ -1679,7 +1679,6 @@ export function LayoutSurfaceHost({
       // An empty workspace is the bare window chrome, artwork included.
       // An empty workspace is a lone pane holding the launcher, like the
       // last tab's pane was, so closing that tab changes nothing around it.
-      variant={active && split ? "split" : "pane"}
       className="relative h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
       ref={rootRef}

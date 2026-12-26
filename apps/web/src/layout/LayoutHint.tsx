@@ -388,7 +388,7 @@ function TerminalHintPill({
       aria-live="polite"
       data-layout-hint="terminal"
       className={cn(
-        "pointer-events-none absolute bottom-27 left-1/2 z-40 flex h-8.5 max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg px-3 surface-tooltip transition-opacity duration-200 motion-reduce:transition-none",
+        "pointer-events-none absolute bottom-27 left-1/2 z-40 flex h-8.5 max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg px-3 bg-popover text-popover-foreground shadow-lg ring-1 ring-border transition-opacity duration-200 motion-reduce:transition-none",
         leaving && "opacity-0",
       )}
     >
@@ -396,7 +396,7 @@ function TerminalHintPill({
         {gt`Terminal for ${{ title: thread?.title ?? gt`New thread` }}`}
       </span>
       {shortcut ? (
-        <span className="kbd-in-popover flex shrink-0">
+        <span className="flex shrink-0">
           <Kbd>{shortcut}</Kbd>
         </span>
       ) : null}
@@ -449,7 +449,7 @@ function WorkspaceHintPill({
     <Placed
       kind={hint.kind}
       className={cn(
-        "pointer-events-none absolute left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 surface-tooltip transition-opacity duration-200 motion-reduce:transition-none",
+        "pointer-events-none absolute left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg px-3 bg-popover text-popover-foreground shadow-lg ring-1 ring-border transition-opacity duration-200 motion-reduce:transition-none",
         small ? "h-7.5" : "h-8.5 gap-2.5",
         workspace && isBlankLayoutWorkspace(workspace) ? "bottom-12" : "bottom-27",
         leaving && "opacity-0",
@@ -475,7 +475,7 @@ function WorkspaceHintPill({
       <span className="min-w-0 truncate text-meta text-foreground">{name}</span>
 
       {keys ? (
-        <span className="kbd-in-popover flex shrink-0">
+        <span className="flex shrink-0">
           <Kbd>{keys}</Kbd>
         </span>
       ) : null}
@@ -493,7 +493,7 @@ function ColumnHintPill({ hint }: { hint: Extract<LayoutHintState, { kind: "colu
     <HostHint
       kind="column"
       className={cn(
-        "pointer-events-none absolute bottom-27 left-1/2 z-40 flex h-8.5 max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg px-3 surface-tooltip transition-opacity duration-200 motion-reduce:transition-none",
+        "pointer-events-none absolute bottom-27 left-1/2 z-40 flex h-8.5 max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg px-3 bg-popover text-popover-foreground shadow-lg ring-1 ring-border transition-opacity duration-200 motion-reduce:transition-none",
         leaving && "opacity-0",
       )}
     >
@@ -512,7 +512,7 @@ function ColumnHintPill({ hint }: { hint: Extract<LayoutHintState, { kind: "colu
         {gt`Column ${{ index: hint.index + 1 }} of ${{ count: hint.count }}`}
       </span>
       {keys ? (
-        <span className="kbd-in-popover flex shrink-0">
+        <span className="flex shrink-0">
           <Kbd>{keys}</Kbd>
         </span>
       ) : null}

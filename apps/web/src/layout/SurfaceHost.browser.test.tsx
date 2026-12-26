@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { flushSync } from "react-dom";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -283,7 +283,12 @@ it("keeps the panes in place when the sidebar reopens before it has closed", asy
   await host.scrollTo(host.strip.scrollWidth - host.strip.clientWidth);
   const resting = host.paneLeft();
   host.gap.style.width = "0px";
+  // Give slow renderers enough time to observe the moving sidebar before reversing it.
+  const closing = host.gap.getAnimations()[0]!;
+  closing.playbackRate = 0.1;
   await vi.waitFor(() => expect(host.seen.length).toBeGreaterThan(3));
+  expect(host.gap.getBoundingClientRect().width).toBeGreaterThan(0);
+  expect(host.gap.getBoundingClientRect().width).toBeLessThan(300.5);
   await host.toggle(300.5);
   expect(host.paneLeft()).toBeCloseTo(resting, 2);
   for (const left of host.seen) expect(Math.abs(left - resting)).toBeLessThan(STILL);
@@ -921,6 +926,8 @@ it.each([
 );
 
 function setupThreeColumns(columnWidth = 2 / 3) {
+  // Arrange against this test's viewport, independent of the last host's sidebar insets.
+  setLayoutStripViewportWidth(900);
   const base = setup(columnWidth);
   const store = useLayoutStore.getState();
   store.openTab(createLayoutLauncherContent(null), { placement: "new-column" });

@@ -1,10 +1,7 @@
 import { PermissionChecklist, PermissionContinueButton } from "../permissions/PermissionChecklist";
 import { usePermissionStatus } from "../permissions/usePermissionStatus";
-import {
-  isModifierPairShortcut,
-  type DesktopSnapShotSetupAction,
-  type DesktopSnapShotState,
-} from "@t3tools/contracts";
+import type { DesktopSnapShotSetupAction, DesktopSnapShotState } from "@t3tools/contracts/ipc";
+import { isModifierPairShortcut } from "@t3tools/contracts/settings";
 import { useState, type ReactNode } from "react";
 import { MacAccessibilityIcon, MacScreenRecordingIcon } from "../Icons";
 import { CaptureShortcutConfig } from "./CaptureShortcutConfig";
@@ -252,9 +249,7 @@ export function SnapShotSetupDialog({
         <WizardPanel>
           <div className="space-y-4 text-sm">
             <div className="space-y-2" aria-live="polite">
-              <h3 className="flex items-center gap-2 font-medium text-strong-foreground">
-                {title}
-              </h3>
+              <h3 className="flex items-center gap-2 font-medium">{title}</h3>
               <DialogDescription>{description}</DialogDescription>
             </div>
             {step === "access" ? (
@@ -301,7 +296,7 @@ export function SnapShotSetupDialog({
                 {helperBackend && helper?.status === "error" ? (
                   <Button
                     size="xs"
-                    variant="secondary"
+                    variant="outline"
                     disabled={busy}
                     onClick={() => void onAction(installHelper)}
                   >

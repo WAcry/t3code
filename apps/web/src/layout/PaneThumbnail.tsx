@@ -1,46 +1,23 @@
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
 import {
   ArrowUpIcon,
-  FolderPlusIcon,
-  FoldersIcon,
   GitBranchIcon,
   ListFilterIcon,
-  MessageSquareDashedIcon,
   MicIcon,
   PaperclipIcon,
   PlusIcon,
 } from "lucide-react";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import {
-  memo,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { memo, type ReactNode, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { peekRememberedThreadTimeline } from "../components/ChatView.logic";
 import { PaneNotch, PANE_TAB_CLASS } from "../components/PaneNotch";
-import { COMPOSER_PROMPT_PLACEHOLDER } from "../composerPlaceholder";
+import { DEFAULT_COMPOSER_PLACEHOLDER } from "../composerPlaceholder";
 import { ChatPaneHeaderControls, chatPaneHeaderClassName } from "../components/chat/ChatPaneHeader";
 import { ComposerSurface, composerMainSurfaceClassName } from "../components/chat/ComposerSurface";
-import {
-  COMPOSER_PILL_BUTTON_CLASS_NAME,
-  ComposerSendPill,
-} from "../components/chat/ComposerPrimaryActions";
-import {
-  DraftProjectGroupLabel,
-  DraftProjectRow,
-  formatProjectRootForDisplay,
-  type ProjectPickerEntry,
-  type ProjectPickerModel,
-  useProjectPickerModel,
-} from "../components/chat/DraftHeroHeadline";
-import { ProjectEnvironmentBadge } from "../components/ProjectEnvironmentBadge";
-import { ProjectFavicon } from "../components/ProjectFavicon";
+import { useEnvironment } from "../state/environments";
 import { Button } from "../components/ui/button";
 import { Toggle } from "../components/ui/toggle";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -61,8 +38,6 @@ const THUMBNAIL_MESSAGES = 10;
 /** Each message's last characters, enough to fill a pane at any width. */
 const THUMBNAIL_MESSAGE_CHARS = 1200;
 
-const noop = () => {};
-
 /**
  * The icons thumbnails draw, defined once: each thumbnail points at them with
  * <use> instead of carrying every icon's paths, so a 50-pane overview keeps
@@ -70,11 +45,8 @@ const noop = () => {};
  */
 const THUMBNAIL_ICONS = {
   "arrow-up": ArrowUpIcon,
-  "folder-plus": FolderPlusIcon,
-  folders: FoldersIcon,
   "git-branch": GitBranchIcon,
   "list-filter": ListFilterIcon,
-  "message-square-dashed": MessageSquareDashedIcon,
   mic: MicIcon,
   paperclip: PaperclipIcon,
   plus: PlusIcon,
@@ -106,19 +78,10 @@ function ThumbnailIcon({
   );
 }
 
-/**
- * What the thumbnails share, rendered once per host: the icon sprite, and
- * while any draft thumbnail is mounted, its project picker's model.
- */
+/** Keep one icon sprite for all mounted thumbnails. */
 export function PaneThumbnailServices() {
   const hasThumbnails = useSyncExternalStore(subscribeThumbnails, () => mountedThumbnails > 0);
-  const drafting = useSyncExternalStore(subscribePicker, () => draftThumbnails > 0);
-  return (
-    <>
-      {hasThumbnails ? <ThumbnailIconSprite /> : null}
-      {drafting ? <DraftThumbnailPicker /> : null}
-    </>
-  );
+  return hasThumbnails ? <ThumbnailIconSprite /> : null;
 }
 
 let mountedThumbnails = 0;
@@ -133,76 +96,6 @@ function subscribeThumbnails(listener: () => void): () => void {
   return () => {
     thumbnailListeners.delete(listener);
   };
-}
-
-// One project picker model for every draft thumbnail, built only while one
-// is mounted: it follows every thread shell, which settings and a strip
-// without drafts have no use for.
-let draftThumbnails = 0;
-let pickerModel: ProjectPickerModel | null = null;
-const pickerListeners = new Set<() => void>();
-
-function notifyPicker(): void {
-  for (const listener of pickerListeners) listener();
-}
-
-function subscribePicker(listener: () => void): () => void {
-  pickerListeners.add(listener);
-  return () => {
-    pickerListeners.delete(listener);
-  };
-}
-
-function useDraftThumbnailPicker(): ProjectPickerModel | null {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Count mounted draft thumbnails so the shared picker service exists only while needed.
-  useEffect(() => {
-    draftThumbnails += 1;
-    if (draftThumbnails === 1) notifyPicker();
-    return () => {
-      draftThumbnails -= 1;
-      if (draftThumbnails === 0) notifyPicker();
-    };
-  }, []);
-  return useSyncExternalStore(subscribePicker, () => pickerModel);
-}
-
-/**
- * Publishes the picker model while what the rows show changes: the host
- * renders on every layout change and the picker builds a new model each
- * time, which would render every draft thumbnail again on each keypress.
- */
-function DraftThumbnailPicker() {
-  const model = useProjectPickerModel(null);
-  const key = JSON.stringify([
-    model.menuEntries.map(({ group, targetProject }) => [
-      group.projectKey,
-      group.displayName,
-      targetProject.workspaceRoot,
-    ]),
-    model.pinnedEntries.map(({ group }) => group.projectKey),
-    model.recentEntries.length,
-    model.scratchWorkspaceRoot,
-    model.scratchOffReason,
-    model.showProjectEnvironments,
-    model.noProjectShortcut,
-  ]);
-  const publishedKey = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Publish the committed picker model to thumbnail subscribers only when its visible rows change.
-  useLayoutEffect(() => {
-    if (publishedKey.current === key) return;
-    publishedKey.current = key;
-    pickerModel = model;
-    notifyPicker();
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clear the shared picker model when its mounted service leaves.
-  useEffect(
-    () => () => {
-      pickerModel = null;
-      notifyPicker();
-    },
-    [],
-  );
-  return null;
 }
 
 /** Use inert store-backed thumbnails until a chat mounts; a live list and editor per unseen pane
@@ -334,7 +227,7 @@ function PaneThumbnailHeader({
           ))}
         </div>
         {tab.content.kind === "chat" ? (
-          <Button variant="bare" size="icon-xs" data-pane-notch-add="" tabIndex={-1}>
+          <Button variant="ghost" size="icon-xs" data-pane-notch-add="" tabIndex={-1}>
             <ThumbnailIcon name="plus" />
           </Button>
         ) : null}
@@ -343,145 +236,32 @@ function PaneThumbnailHeader({
   );
 }
 
-/** A new thread: the project picker above its composer, as ChatView's draft hero. */
+/** The draft uses a closed project combobox. Paint just its heading and
+ * project name so the overview never mounts a second live picker. */
 const DraftThumbnailBody = memo(function DraftThumbnailBody({ draftId }: { draftId: DraftId }) {
-  const model = useDraftThumbnailPicker();
+  const gt = useGT();
   const session = useComposerDraftStore((store) => store.getDraftSession(draftId));
   const prompt = useComposerDraftStore((store) => store.getComposerDraft(draftId)?.prompt ?? "");
   const projectRef = session ? scopeProjectRef(session.environmentId, session.projectId) : null;
   const project = useProject(projectRef);
+  const environment = useEnvironment(session?.environmentId ?? null);
   if (session?.promotedTo) return <ThreadThumbnailBody threadRef={session.promotedTo} />;
   const scratch =
-    model !== null && project !== null && isScratchProject(project, model.scratchWorkspaceRoot);
-  const selectedProjectKey =
-    scratch || !projectRef
-      ? null
-      : (model?.menuEntries.find(({ group }) =>
-          group.memberProjectRefs.some(
-            (ref) =>
-              ref.environmentId === projectRef.environmentId &&
-              ref.projectId === projectRef.projectId,
-          ),
-        )?.group.projectKey ?? null);
+    project && isScratchProject(project, environment?.serverConfig?.scratchWorkspaceRoot);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col justify-end pt-1.5 [container:draft-hero/size] sm:pt-2">
-      <div className="chat-composer-lane flex min-h-0 w-full flex-1 items-center overflow-hidden py-4 [@container_draft-hero_(max-height:440px)]:hidden">
-        <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col items-center gap-1.5">
-          {model ? (
-            <div className="mx-auto flex w-full max-w-110 flex-col">
-              <div className="flex max-h-[calc(50dvh-7rem)] flex-col gap-0.5 overflow-y-auto">
-                <ThumbnailPickerRows
-                  model={model}
-                  selectedProjectKey={selectedProjectKey}
-                  scratchSelected={scratch}
-                />
-              </div>
-            </div>
-          ) : null}
-        </div>
+      <div className="mx-auto flex min-h-0 w-full max-w-(--chat-content-max-width) flex-1 flex-col items-center justify-center gap-2 overflow-hidden px-4 py-4 text-center [@container_draft-hero_(max-height:440px)]:hidden">
+        <span className="text-2xl font-normal tracking-tight sm:text-3xl">
+          {scratch ? gt`What should we work on?` : gt`What should we build?`}
+        </span>
+        <span dir="auto" className="max-w-full truncate text-muted-foreground">
+          {scratch ? gt`No project` : (project?.title ?? gt`Choose a project`)}
+        </span>
       </div>
       <ComposerThumbnail prompt={prompt} branch={session?.branch ?? null} />
     </div>
   );
 });
-
-/**
- * The draft hero's project rows (ProjectPickerRows) as a picture: the same
- * rows without their hidden pin buttons and with the icons from the sprite.
- */
-function ThumbnailPickerRows({
-  model,
-  selectedProjectKey,
-  scratchSelected,
-}: {
-  model: ProjectPickerModel;
-  selectedProjectKey: string | null;
-  scratchSelected: boolean;
-}) {
-  const gt = useGT();
-  const projectRow = ({ group, targetProject }: ProjectPickerEntry) => (
-    <DraftProjectRow
-      key={group.projectKey}
-      selected={group.projectKey === selectedProjectKey}
-      icon={<ProjectFavicon project={targetProject} className="size-4 shrink-0" />}
-      label={group.displayName}
-      badge={
-        model.showProjectEnvironments ? (
-          <ProjectEnvironmentBadge
-            group={group}
-            primaryEnvironmentId={model.primaryEnvironmentId}
-            machineByEnvironmentId={model.environmentMachineById}
-          />
-        ) : null
-      }
-      detail={formatProjectRootForDisplay(targetProject.workspaceRoot)}
-      detailIsPath
-      onSelect={noop}
-    />
-  );
-  // The draft's own project always shows among the recent rows, as in the hero.
-  const recentEntries = model.menuEntries
-    .filter(({ group }) => !model.pinnedKeySet.has(group.projectKey))
-    .filter(
-      ({ group }, index) =>
-        index < model.recentEntries.length || group.projectKey === selectedProjectKey,
-    );
-  const hiddenProjectCount =
-    model.menuEntries.length - model.pinnedEntries.length - recentEntries.length;
-  const iconClass = "size-4 shrink-0 text-muted-foreground";
-  return (
-    <>
-      {model.pinnedEntries.length > 0 ? (
-        <>
-          <DraftProjectGroupLabel>
-            {gt({ context: "project picker group" })`Pinned`}
-          </DraftProjectGroupLabel>
-          {model.pinnedEntries.map(projectRow)}
-        </>
-      ) : null}
-      {recentEntries.length > 0 ? (
-        <>
-          <DraftProjectGroupLabel>
-            {gt({ context: "project picker group" })`Recent`}
-          </DraftProjectGroupLabel>
-          {recentEntries.map(projectRow)}
-        </>
-      ) : null}
-      {hiddenProjectCount > 0 ? (
-        <DraftProjectRow
-          icon={<ThumbnailIcon name="folders" className={iconClass} />}
-          label={gt`All projects…`}
-          detail={String(model.menuEntries.length)}
-          onSelect={noop}
-        />
-      ) : null}
-      {model.menuEntries.length > 0 ? (
-        <div aria-hidden className="mx-2.5 my-1 h-px bg-border" />
-      ) : null}
-      {model.scratchWorkspaceRoot !== null || model.scratchOffReason !== null ? (
-        <DraftProjectRow
-          selected={scratchSelected}
-          disabled={model.scratchWorkspaceRoot === null}
-          icon={<ThumbnailIcon name="message-square-dashed" className={iconClass} />}
-          label={gt`No project`}
-          detail={
-            model.scratchWorkspaceRoot !== null
-              ? gt`Its own folder, no git`
-              : (model.scratchOffReason ?? "")
-          }
-          shortcut={model.scratchWorkspaceRoot !== null ? model.noProjectShortcut : null}
-          onSelect={noop}
-        />
-      ) : null}
-      <DraftProjectRow
-        icon={<ThumbnailIcon name="folder-plus" className={iconClass} />}
-        label={gt`Add project…`}
-        detail={gt`Open a folder or clone a repository`}
-        onSelect={noop}
-      />
-    </>
-  );
-}
 
 /**
  * A thread: the messages it last painted (ChatView remembers the recent
@@ -648,7 +428,7 @@ function ComposerThumbnail({ prompt, branch }: { prompt: string; branch: string 
                     prompt ? "text-foreground" : "text-placeholder",
                   )}
                 >
-                  {prompt || messages(COMPOSER_PROMPT_PLACEHOLDER)}
+                  {prompt || messages(DEFAULT_COMPOSER_PLACEHOLDER)}
                 </div>
                 <span className="flex size-8 shrink-0 items-center justify-center">
                   <ThumbnailIcon name="paperclip" className="size-[15px] text-composer-icon" />
@@ -656,17 +436,16 @@ function ComposerThumbnail({ prompt, branch }: { prompt: string; branch: string 
                 <span className="flex size-8 shrink-0 items-center justify-center">
                   <ThumbnailIcon name="mic" className="size-4 text-composer-icon" />
                 </span>
-                <ComposerSendPill>
-                  <span
-                    className={cn(
-                      COMPOSER_PILL_BUTTON_CLASS_NAME,
-                      "w-7.5",
-                      !prompt && "opacity-64",
-                    )}
-                  >
-                    <ThumbnailIcon name="arrow-up" className="size-3.5" />
-                  </span>
-                </ComposerSendPill>
+                <span
+                  className={cn(
+                    "flex size-8 shrink-0 items-center justify-center rounded-full",
+                    prompt
+                      ? "bg-message-action text-message-action-foreground"
+                      : "bg-foreground/12 text-muted-foreground",
+                  )}
+                >
+                  <ThumbnailIcon name="arrow-up" className="size-3.5" />
+                </span>
               </div>
             </div>
           </ComposerSurface.Host>

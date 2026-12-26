@@ -1,23 +1,34 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
-import { SquareDashedIcon } from "lucide-react";
+import {
+  FolderPlusIcon,
+  FoldersIcon,
+  MessageSquareDashedIcon,
+  SquareDashedIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { useBrowserDefaults } from "../browser/browserDefaults";
-import {
-  DraftProjectGroupLabel,
-  DraftProjectRow,
-  ProjectPickerRows,
-  useProjectPickerModel,
-  type ProjectPickerEntry,
-  type ProjectPickerModel,
-} from "../components/chat/DraftHeroHeadline";
+import { useDraftProjectGroups } from "../components/chat/DraftHeroHeadline";
+import { DraftProjectName } from "../components/chat/DraftProjectName";
+import { ProjectFavicon } from "../components/ProjectFavicon";
+import { ProjectEnvironmentBadge } from "../components/ProjectEnvironmentBadge";
+import { isProjectPinShortcut, ProjectPinButton } from "../components/ProjectPinButton";
+import { MiddleTruncate } from "../components/ui/middle-truncate";
+import { openCommandPalette } from "../commandPaletteBus";
+import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { readNewThreadProject } from "../lib/newThreadProject";
+import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { PANE_BODY_UNDER_HEADER_CLASS, PANE_TAB_CLASS, PaneNotch } from "../components/PaneNotch";
 import {
   SURFACE_LAUNCHER_ENTRIES,
+  LauncherRow,
   SurfaceLauncherGrid,
   useLauncherElement,
   useSurfaceLauncherKeys,
@@ -128,21 +139,7 @@ type SurfaceOpeners = ReturnType<typeof useThreadSurfaceOpeners>;
 function NewTabLauncher(props: NewTabLauncherProps) {
   const contextThreadRef = useContextThreadRef(props.context);
   const contextProjectRef = useContextProjectRef(props.context);
-  const model = useProjectPickerModel(contextProjectRef);
-  const fromHome = props.context?.kind === "server" && isThreadlessHomeRef(props.context.threadRef);
-  const firstEntry = model.pinnedEntries[0] ?? model.recentEntries[0] ?? null;
-  const selectedProjectKey = fromHome
-    ? null
-    : (contextThreadRef === null
-        ? model.activeProjectKey || firstEntry?.group.projectKey
-        : model.activeProjectKey) || null;
-  const body = {
-    ...props,
-    model,
-    selectedProjectKey,
-    scratchSelected: contextThreadRef === null && selectedProjectKey === null,
-    contextProjectId: contextProjectRef?.projectId ?? null,
-  };
+  const body = { ...props, contextProjectRef };
   return contextThreadRef === null ? (
     <NewTabLauncherBody {...body} contextThreadRef={null} openers={null} />
   ) : (
@@ -151,12 +148,9 @@ function NewTabLauncher(props: NewTabLauncherProps) {
 }
 
 interface NewTabLauncherBodyProps extends NewTabLauncherProps {
-  model: ProjectPickerModel;
-  selectedProjectKey: string | null;
-  scratchSelected: boolean;
+  contextProjectRef: ScopedProjectRef | null;
   /** The thread it was opened from, which its surfaces open for and which answers cmd+J. */
   contextThreadRef: ScopedThreadRef | null;
-  contextProjectId: ProjectId | null;
   openers: SurfaceOpeners | null;
 }
 
@@ -170,18 +164,14 @@ function NewTabLauncherWithSurfaces(
 function NewTabLauncherBody({
   tabId,
   active,
-  model,
-  selectedProjectKey,
-  scratchSelected,
+  context,
+  contextProjectRef,
   contextThreadRef,
-  contextProjectId,
   openers,
 }: NewTabLauncherBodyProps) {
   const gt = useGT();
   const messages = useMessages();
   const { paneId } = useLayoutPane();
-  const handleNewThread = useNewThreadHandler();
-  const { startScratchThread } = useScratchProject();
   const browserProfiles = useBrowserDefaults().profiles;
   const focusedWorkspaceId = useLayoutStore((state) => state.layout.focusedWorkspaceId);
   const openLayoutPage = useOpenLayoutPage();
@@ -198,18 +188,6 @@ function NewTabLauncherBody({
         : { kind: "column", workspaceId: focusedWorkspaceId, index: 0 },
       tabId ?? undefined,
     );
-
-  // The thread opens in this tab's place; from an empty workspace it fills it.
-  const start = (action: () => Promise<unknown>) =>
-    void (tabId === null ? action() : runInNewLayoutTab(action, { replaceTabId: tabId }));
-  const chooseEntry = (entry: ProjectPickerEntry) =>
-    start(() =>
-      handleNewThread(scopeProjectRef(entry.targetProject.environmentId, entry.targetProject.id)),
-    );
-  const startWithoutProject = () => {
-    const environmentId = model.scratchTargetEnvironmentId;
-    if (environmentId !== null) start(() => startScratchThread(environmentId));
-  };
 
   // A surface opens as a tab of this pane in this launcher's place; from an
   // empty workspace, as its first column.
@@ -233,7 +211,7 @@ function NewTabLauncherBody({
   useLayoutEffect(() => {
     activeRef.current = active;
   });
-  const [launcherRef, attachLauncher] = useLauncherElement(activeRef, true);
+  const [launcherRef, attachLauncher] = useLauncherElement(activeRef);
   useSurfaceLauncherKeys({
     launcherRef,
     activeRef,
@@ -282,7 +260,7 @@ function NewTabLauncherBody({
       data-new-tab-launcher=""
       data-surface-reaches-under-header=""
       className={cn(
-        "scrollbar-gutter-both flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto px-4 pt-under-header pb-(--workspace-topbar-height) outline-none",
+        "[scrollbar-gutter:stable_both-edges] flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto px-4 pt-under-header pb-(--workspace-topbar-height) outline-none",
         PANE_BODY_UNDER_HEADER_CLASS,
       )}
     >
@@ -291,20 +269,19 @@ function NewTabLauncherBody({
         aria-label={gt`New tab`}
         className="flex w-full max-w-110 flex-col gap-0.5 py-6"
       >
-        <DraftProjectGroupLabel>{gt`Start a thread in`}</DraftProjectGroupLabel>
-        <ProjectPickerRows
-          model={model}
-          groupLabels={false}
-          concise
-          selectedProjectKey={selectedProjectKey}
-          scratchSelected={scratchSelected}
-          onChooseEntry={chooseEntry}
-          onNoProject={startWithoutProject}
+        <LauncherProjects
+          tabId={tabId}
+          activeProjectRef={contextProjectRef}
+          fromHome={context?.kind === "server" && isThreadlessHomeRef(context.threadRef)}
+          hasThread={contextThreadRef !== null}
         />
         {contextThreadRef !== null && actions.some((action) => action.available) ? (
           <>
             <div aria-hidden className="h-2 shrink-0" />
-            <LauncherThreadLabel threadRef={contextThreadRef} projectId={contextProjectId} />
+            <LauncherThreadLabel
+              threadRef={contextThreadRef}
+              projectId={contextProjectRef?.projectId ?? null}
+            />
             <SurfaceLauncherGrid
               actions={actions}
               pullRequest={pullRequest}
@@ -317,11 +294,10 @@ function NewTabLauncherBody({
         {WORKSPACE_TAB_PAGE_KINDS.filter((kind) => pageAvailable[kind]).map((kind) => {
           const { Icon, launcherLabel } = WORKSPACE_PAGE_REGISTRY[kind];
           return (
-            <DraftProjectRow
+            <LauncherRow
               key={kind}
               icon={<Icon className="size-4 shrink-0 text-muted-foreground" />}
               label={messages(launcherLabel)}
-              detail=""
               onSelect={() => openPage(kind)}
             />
           );
@@ -329,6 +305,148 @@ function NewTabLauncherBody({
         <LayoutLearningTips />
       </div>
     </div>
+  );
+}
+
+const RECENT_PROJECT_LIMIT = 3;
+
+function LauncherProjects({
+  tabId,
+  activeProjectRef,
+  fromHome,
+  hasThread,
+}: {
+  tabId: string | null;
+  activeProjectRef: ScopedProjectRef | null;
+  fromHome: boolean;
+  hasThread: boolean;
+}) {
+  const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const handleNewThread = useNewThreadHandler();
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
+  const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const {
+    pickableGroups,
+    showProjectEnvironments,
+    environmentMachineById,
+    primaryEnvironmentId,
+    activeProjectKey,
+  } = useDraftProjectGroups(activeProjectRef);
+  const entries = buildSidebarProjectPickerEntries({
+    groups: pickableGroups,
+    preferredProjectRef: activeProjectRef,
+  }).filter(
+    ({ targetProject }) =>
+      !isScratchProject(targetProject, scratchWorkspaceRootFor(targetProject.environmentId)),
+  );
+  const pinned = entries.filter(({ group }) => group.pinned);
+  const recent = entries
+    .filter(({ group }) => !group.pinned)
+    .filter(
+      ({ group }, index) => index < RECENT_PROJECT_LIMIT || group.projectKey === activeProjectKey,
+    );
+  const shown = [...pinned, ...recent];
+  const selectedKey = fromHome
+    ? null
+    : activeProjectKey || (!hasThread && shown[0]?.group.projectKey) || null;
+  const scratchId = scratchEnvironmentId(activeProjectRef?.environmentId ?? primaryEnvironmentId);
+
+  // The new thread takes this launcher's tab, or fills an empty workspace.
+  const start = (action: () => Promise<unknown>) =>
+    void (tabId === null ? action() : runInNewLayoutTab(action, { replaceTabId: tabId }));
+  const icon = "size-4 shrink-0 text-muted-foreground";
+  return (
+    <>
+      <div
+        role="presentation"
+        className="px-2.5 pt-2 pb-1 text-caption font-medium text-dim-foreground"
+      >
+        {gt`Start a thread in`}
+      </div>
+      {shown.map(({ group, targetProject }) => {
+        const canPin = canPinProjectGroup(group);
+        const path = targetProject.workspaceRoot.replace(
+          /^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/,
+          "~",
+        );
+        return (
+          <LauncherRow
+            key={group.projectKey}
+            selected={group.projectKey === selectedKey}
+            icon={
+              <ProjectFavicon
+                project={group}
+                fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+                className={icon}
+                defer
+              />
+            }
+            label={<DraftProjectName value={group.displayName} singleLine />}
+            detail={
+              <>
+                <MiddleTruncate value={path} />
+                {showProjectEnvironments ? (
+                  <ProjectEnvironmentBadge
+                    group={group}
+                    primaryEnvironmentId={primaryEnvironmentId}
+                    machineByEnvironmentId={environmentMachineById}
+                  />
+                ) : null}
+              </>
+            }
+            onSelect={() =>
+              start(() => {
+                const project = readNewThreadProject(targetProject);
+                return handleNewThread(scopeProjectRef(project.environmentId, project.id));
+              })
+            }
+            onKeyDown={(event) => {
+              if (!canPin || !isProjectPinShortcut(event, keybindings)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              toggleProjectGroupPin(group);
+            }}
+            action={
+              canPin ? (
+                <ProjectPinButton
+                  active
+                  name={group.displayName}
+                  pinned={group.pinned}
+                  shortcutLabel={shortcutLabelForCommand(keybindings, "thread.pin")}
+                  onToggle={() => toggleProjectGroupPin(group)}
+                />
+              ) : null
+            }
+          />
+        );
+      })}
+      {entries.length > 0 ? (
+        <>
+          <LauncherRow
+            icon={<FoldersIcon className={icon} />}
+            label={gt`All projects…`}
+            detail={entries.length}
+            onSelect={() => openCommandPalette({ open: "new-thread-in" })}
+          />
+          <div aria-hidden className="mx-2.5 my-1 h-px bg-border" />
+        </>
+      ) : null}
+      {scratchId !== null ? (
+        <LauncherRow
+          selected={!hasThread && selectedKey === null}
+          icon={<MessageSquareDashedIcon className={icon} />}
+          label={gt`No project`}
+          shortcut={shortcutLabelForCommand(keybindings, "chat.newWithoutProject")}
+          onSelect={() => start(() => startScratchThread(scratchId))}
+        />
+      ) : null}
+      <LauncherRow
+        icon={<FolderPlusIcon className={icon} />}
+        label={gt`Add project…`}
+        onSelect={() => openCommandPalette({ open: "add-project" })}
+      />
+    </>
   );
 }
 

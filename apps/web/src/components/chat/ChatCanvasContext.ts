@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import type { resolveThreadDetailsCardLayout } from "./threadDetailsCardLayout";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 /** The inline details card's measured full-density height at a card width. */
 export interface DetailsCardMeasurement {
@@ -25,11 +25,7 @@ export const ChatCanvasContext = createContext<{
 
 export const useChatCanvas = () => useContext(ChatCanvasContext);
 
-/** Separate from the layout so canvas resizes re-render the timeline only when its end inset moves. */
 export const ChatCanvasTimelineContext = createContext<{
   previewEndInset: number | null;
   registerTimeline: (element: HTMLElement | null) => void;
 } | null>(null);
-
-export const useRegisterChatCanvasTimeline = () =>
-  useContext(ChatCanvasTimelineContext)?.registerTimeline ?? null;

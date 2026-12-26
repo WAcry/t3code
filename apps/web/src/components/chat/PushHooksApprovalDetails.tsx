@@ -1,5 +1,5 @@
 import { pushHooksApprovalRows } from "@t3tools/client-runtime/state/thread-requests";
-import type { ProviderApprovalPushHooks } from "@t3tools/contracts";
+import type { ProviderApprovalPushHooks } from "@t3tools/contracts/providerPolicy";
 import { useMessages } from "gt-react";
 
 /** The branch and hooks a push hooks approval names, under its question. */
@@ -7,7 +7,7 @@ export function PushHooksApprovalDetails({ pushHooks }: { pushHooks: ProviderApp
   const m = useMessages();
   return (
     <dl
-      className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-meta text-muted-foreground"
+      className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
       data-approval-detail="push-hooks"
     >
       {pushHooksApprovalRows(pushHooks, m).map((row, index) => (

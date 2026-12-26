@@ -157,7 +157,11 @@ jobs:
         run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
 
       - name: Test workspace panes
-        run: vp run --filter @t3tools/web test src/layout/
+        run: |
+          vp run --filter @t3tools/web test \
+            src/layout/ src/motion/ \
+            src/components/chat/DraftHeroHeadline.browser.test.tsx \
+            src/lib/workspaceFocus.browser.test.ts
 
       - name: Test agent tools, context handoffs, and reading referenced threads
         run: |
@@ -237,20 +241,6 @@ jobs:
             arch: arm64
             rust_target: aarch64-pc-windows-msvc
             resource_key: win32-arm64
-          - label: macOS x64
-            runner: macos-26-intel
-            platform: mac
-            target: dmg
-            arch: x64
-            rust_target: x86_64-apple-darwin
-            resource_key: darwin-x64
-          - label: macOS arm64
-            runner: xcode-27
-            platform: mac
-            target: dmg
-            arch: arm64
-            rust_target: aarch64-apple-darwin
-            resource_key: darwin-arm64
     uses: ./.github/workflows/release-desktop.yml
     with:
       ref: ${{ github.sha }}
@@ -266,9 +256,8 @@ jobs:
       arch: ${{ matrix.arch }}
       rust_target: ${{ matrix.rust_target }}
       resource_key: ${{ matrix.resource_key }}
-      # Like upstream, omit the CLI on Intel macOS because Node SEA cannot run there.
       # Windows installers also embed the matching Linux CLI archive for WSL.
-      cli_archive: ${{ matrix.resource_key != 'darwin-x64' }}
+      cli_archive: true
       launch_check: ${{ matrix.platform != 'win' }}
       relay_client_tracing: false
       clerk_publishable_key: ${{ needs.source.outputs.clerk_publishable_key }}
@@ -305,7 +294,7 @@ jobs:
           shopt -s nullglob
           mkdir release-assets
 
-          for target in linux-x64:AppImage linux-x64:deb linux-arm64:AppImage linux-arm64:deb mac-x64:dmg mac-x64:zip mac-arm64:dmg mac-arm64:zip win-x64:exe win-arm64:exe; do
+          for target in linux-x64:AppImage linux-x64:deb linux-arm64:AppImage linux-arm64:deb win-x64:exe win-arm64:exe; do
             platform_arch="${target%:*}"
             extension="${target#*:}"
             matches=(desktop-builds/desktop-"$platform_arch"/*."$extension")
@@ -321,7 +310,7 @@ jobs:
             cp -- "${matches[0]}" release-assets/
           done
 
-          for target in linux-x64:linux-x64.tar.gz linux-arm64:linux-arm64.tar.gz mac-arm64:darwin-arm64.tar.gz win-x64:win32-x64.zip win-arm64:win32-arm64.zip; do
+          for target in linux-x64:linux-x64.tar.gz linux-arm64:linux-arm64.tar.gz win-x64:win32-x64.zip win-arm64:win32-arm64.zip; do
             platform_arch="${target%:*}"
             asset="t3-$FORK_RELEASE_VERSION-${target#*:}"
             archive="cli-builds/cli-$platform_arch/$asset"
@@ -394,7 +383,7 @@ jobs:
               main_source="- [Upstream main](https://github.com/pingdotgg/t3code/commit/$UPSTREAM_MAIN_COMMIT)."$'\n'
             fi
             cat > release-notes.md <<EOF
-          **This is a personal build of T3 Code (Nightly).** It includes the [workspace panes redesign](https://github.com/pingdotgg/t3code/pull/28845).
+          **This is a personal build of T3 Code (Nightly).** It brings [workspace panes](https://github.com/pingdotgg/t3code/pull/28845) to the current nightly interface.
 
           - [Upstream nightly $UPSTREAM_TAG](https://github.com/pingdotgg/t3code/releases/tag/$UPSTREAM_TAG) at \`$UPSTREAM_COMMIT\`.
           ${main_source}- [Workspace panes source](https://github.com/pingdotgg/t3code/commit/$PR_COMMIT).
@@ -402,9 +391,9 @@ jobs:
 
           The desktop installers use the upstream T3 Code (Nightly) name, icons, app ID, version, and data directories. T3 Code telemetry and self-updates are disabled. Update manually from this repository's releases.
 
-          Desktop packages are available for Windows, Linux, and macOS on x64 and arm64. Windows installers are unsigned and macOS builds are not notarized.
+          Linux desktop packages (AppImage and deb) and Windows installers (unsigned exe) are available for x64 and arm64.
 
-          Standalone server archives are available for Linux and Windows on x64 and arm64, and for Apple Silicon. Extract the entire \`t3-*\` archive and run \`./t3 serve --no-browser\` or \`.\\t3.exe serve --no-browser\` inside the extracted directory. The executable includes Node.js. For hosts with an existing service, retain the data directory and point the service at the new executable before restarting it. See the [fork's deployment instructions](https://github.com/$GH_REPO/blob/$GITHUB_SHA/FORK.md) for remote hosts.
+          Standalone server archives are available for Linux and Windows on x64 and arm64. Extract the entire \`t3-*\` archive and run \`./t3 serve --no-browser\` or \`.\\t3.exe serve --no-browser\` inside the extracted directory. The executable includes Node.js. For hosts with an existing service, retain the data directory and point the service at the new executable before restarting it. See the [fork's deployment instructions](https://github.com/$GH_REPO/blob/$GITHUB_SHA/FORK.md) for remote hosts.
           EOF
             gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
               --title "T3 Code (Nightly) $RELEASE_TAG" --notes-file release-notes.md

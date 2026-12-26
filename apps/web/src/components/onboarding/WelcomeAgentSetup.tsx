@@ -1,11 +1,9 @@
-import type {
-  EnvironmentId,
-  ProviderAuthState,
-  ProviderInstallState,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerSettings,
-} from "@t3tools/contracts";
+import { textDirection } from "~/textDirection";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -13,14 +11,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { plaintextStorageQuestion } from "@t3tools/client-runtime/provider-sign-in";
+import { vendorInstallerNote } from "@t3tools/client-runtime/provider-install";
 import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
-import type { Atom } from "effect/reactivity";
-import { msg, T, useGT, useMessages } from "gt-react";
+import type * as Atom from "effect/reactivity/Atom";
+import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { m } from "~/i18n/messages";
-import { isWebUrl } from "../../browser/webUrl";
+import { isWebUrl } from "@t3tools/shared/url";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
@@ -43,10 +42,12 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
-import { Meter } from "../ui/meter";
 import { CommandBlock } from "../CommandBlock";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { ProviderAuthCredentialsForm } from "../settings/ProviderAuthenticationSection";
+import {
+  ProviderAuthCredentialsForm,
+  ProviderAuthPlaintextChoice,
+} from "../settings/ProviderAuthenticationSection";
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
@@ -109,11 +110,11 @@ export function AgentRowLayout({
         />
       </RowIcon>
       <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-body text-foreground", !compact && "text-label")}>
+        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
           {name}
         </span>
         {detail ? (
-          <div className="line-clamp-2 text-meta leading-relaxed break-words text-muted-foreground">
+          <div className="line-clamp-2 text-xs leading-relaxed break-words text-muted-foreground">
             {detail}
           </div>
         ) : null}
@@ -125,14 +126,14 @@ export function AgentRowLayout({
 
 export function ReadyMark() {
   return (
-    <span className="inline-flex items-center gap-1.5 text-meta text-success-foreground">
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground">
       <CheckIcon className="size-3.5" />
       <T context="agent status">Ready</T>
     </span>
   );
 }
 
-function commandFailureMessage(result: AtomCommandResult<unknown, unknown>) {
+function commandFailureMessage(result: AtomCommandResult<unknown, unknown>, m: M) {
   if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
   const cause = squashAtomCommandFailure(result);
   return cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : null;
@@ -158,6 +159,7 @@ export function useWelcomeSetup({
   readonly finished: (instanceId: ProviderInstanceId) => boolean;
   readonly onCancel: (instanceId: ProviderInstanceId) => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const startInstall = useAtomCommand(serverEnvironment.startProviderInstall, QUIET);
   const cancelInstall = useAtomCommand(serverEnvironment.cancelProviderInstall, QUIET);
@@ -289,7 +291,7 @@ export function useWelcomeSetup({
     if (signal.aborted) return false;
     if (result._tag !== "Success") {
       if (!isAtomCommandInterrupted(result)) {
-        const message = commandFailureMessage(result) ?? gt`Could not install.`;
+        const message = commandFailureMessage(result, m) ?? gt`Could not install.`;
         setInstallErrors((current) => withEntry(current, instanceId, message));
       }
       return false;
@@ -404,7 +406,7 @@ export function useWelcomeSetup({
     }
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     const message =
-      commandFailureMessage(result) ??
+      commandFailureMessage(result, m) ??
       gt`Could not start sign-in to ${{ agent: agentName(provider) }}.`;
     setSignInErrors((current) => withEntry(current, instanceId, message));
   };
@@ -425,7 +427,7 @@ export function useWelcomeSetup({
     const result = await cancelAuth({ environmentId, input: { instanceId, flowId: state.flowId } });
     return result._tag === "Success" || isAtomCommandInterrupted(result)
       ? null
-      : (commandFailureMessage(result) ?? gt`Could not sign in. Try again.`);
+      : (commandFailureMessage(result, m) ?? gt`Could not sign in. Try again.`);
   };
 
   // Resolves true once nothing runs in the app and the agent is still open; a failure shows on the row.
@@ -512,12 +514,13 @@ function openSignInPage(url: string) {
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
 /**
- * A first-class agent's row on the Welcome page. Closed, it is one line with a status and an
+ * A guided agent's row on the Welcome page. Closed, it is one line with a status and an
  * action. Open, it lists the numbered steps to set the agent up, with one main action on the
  * current step.
  */
 export function SetupAgentRow({
   environmentId,
+  environmentLabel,
   provider,
   settings,
   phase,
@@ -532,6 +535,7 @@ export function SetupAgentRow({
   settingsLink,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly provider: ServerProvider;
   readonly settings: ComputerSettings | null | undefined;
   readonly phase: WelcomeSetupStep;
@@ -577,15 +581,11 @@ export function SetupAgentRow({
     const installing = isInstallRunning(install);
     const installedLine =
       phase === "signIn" || phase === "terminalSignIn"
-        ? // oxlint-disable-next-line t3code/no-dot-separated-text -- Main's translated Welcome status string, asserted by WelcomePage test.
-          gt`Installed · up next`
+        ? gt`Installed · up next`
         : gt({ context: "agent setup status" })`Up next`;
     const detail =
       state === "ready" ? (
-        <span className="inline-flex items-center gap-1.5">
-          <ReadyMark />
-          {provider.auth.label ? <span>{provider.auth.label}</span> : null}
-        </span>
+        provider.auth.label
       ) : installing ? (
         <InstallProgressText install={install} />
       ) : phase === "done" ? (
@@ -601,7 +601,9 @@ export function SetupAgentRow({
         gt`Not set up`
       );
     const trailing =
-      state === "ready" || waiting ? null : phase === "done" ? (
+      state === "ready" ? (
+        <ReadyMark />
+      ) : waiting ? null : phase === "done" ? (
         settingsLink(
           provider.installed && provider.compatibilityAdvisory?.status === "broken"
             ? gt({ context: "verb, updates an agent CLI" })`Update`
@@ -610,7 +612,7 @@ export function SetupAgentRow({
       ) : phase === "wait" ? null : (
         <Button
           size="xs"
-          variant={primary ? "default" : "secondary"}
+          variant={primary ? "default" : "outline"}
           aria-label={gt`Set up ${{ agent: name }}`}
           disabled={!canSetUp}
           onClick={() => setup.start([instanceId])}
@@ -625,6 +627,7 @@ export function SetupAgentRow({
     <OpenAgentSetup
       key={auth?.flowId ?? "no-flow"}
       environmentId={environmentId}
+      environmentLabel={environmentLabel}
       provider={provider}
       phase={phase}
       install={install}
@@ -644,13 +647,13 @@ export function SetupAgentRow({
 function InstallProgressText({ install }: { readonly install: ProviderInstallState | null }) {
   const gt = useGT();
   if (install === null || install.totalBytes === null) return gt`Installing…`;
-  // oxlint-disable-next-line t3code/no-dot-separated-text -- Main's translated Welcome install progress string, asserted by WelcomePage test.
   return gt`Installing · ${{ downloaded: megabytes(install.downloadedBytes) }} of ${{ total: megabytes(install.totalBytes) }} MB`;
 }
 
 // Keyed by the sign-in flow, so what the user did on one sign-in never carries to the next.
 function OpenAgentSetup({
   environmentId,
+  environmentLabel,
   provider,
   phase,
   install,
@@ -664,6 +667,7 @@ function OpenAgentSetup({
   onOpenTerminal,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly provider: ServerProvider;
   readonly phase: WelcomeSetupStep;
   readonly install: ProviderInstallState | null;
@@ -714,7 +718,7 @@ function OpenAgentSetup({
         trailing={
           <Button
             size="xs"
-            variant="secondary"
+            variant="outline"
             aria-label={gt`Cancel setup: ${{ agent: name }}`}
             onClick={() => setup.cancel(instanceId)}
           >
@@ -733,6 +737,7 @@ function OpenAgentSetup({
               step={step}
               status={index < current ? "done" : index === current ? "current" : "todo"}
               environmentId={environmentId}
+              environmentLabel={environmentLabel}
               provider={provider}
               install={install}
               auth={auth}
@@ -766,17 +771,17 @@ function StepItem({
 }) {
   return (
     <li
-      className={cn("flex gap-3 text-body", status === "todo" && "opacity-45")}
+      className={cn("flex gap-3 text-sm", status === "todo" && "opacity-45")}
       aria-current={status === "current" ? "step" : undefined}
     >
       <span
         className={cn(
-          "flex size-5 shrink-0 items-center justify-center rounded-full text-meta tabular-nums",
+          "flex size-5 shrink-0 items-center justify-center rounded-full text-xs tabular-nums",
           status === "done"
             ? "text-success-foreground"
             : status === "current"
-              ? "bg-foreground text-label text-background"
-              : "border border-divider text-muted-foreground",
+              ? "bg-foreground font-semibold text-background"
+              : "border border-border text-muted-foreground",
         )}
       >
         {status === "done" ? <CheckIcon className="size-3.5" /> : number}
@@ -788,12 +793,24 @@ function StepItem({
 
 function StepTitle({ children, done }: { readonly children: ReactNode; readonly done: boolean }) {
   return (
-    <p className={cn("leading-5 text-foreground", done ? "text-body" : "text-label")}>{children}</p>
+    <p className={cn("leading-5 text-foreground", done ? "font-normal" : "font-medium")}>
+      {children}
+    </p>
   );
 }
 
-function StepText({ children }: { readonly children: ReactNode }) {
-  return <p className="mt-0.5 text-muted-foreground">{children}</p>;
+function StepText({
+  children,
+  dir,
+}: {
+  readonly children: ReactNode;
+  readonly dir?: ReturnType<typeof textDirection>;
+}) {
+  return (
+    <p dir={dir} className="mt-0.5 text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 function StepActions({ children }: { readonly children: ReactNode }) {
@@ -804,6 +821,7 @@ function StepBody({
   step,
   status,
   environmentId,
+  environmentLabel,
   provider,
   install,
   auth,
@@ -820,6 +838,7 @@ function StepBody({
   readonly step: AgentSetupStep;
   readonly status: StepStatus;
   readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
   readonly provider: ServerProvider;
   readonly install: ProviderInstallState | null;
   readonly auth: ProviderAuthState | null;
@@ -834,6 +853,7 @@ function StepBody({
   readonly setup: WelcomeSetup;
   readonly onOpenTerminal: () => void;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const instanceId = provider.instanceId;
   const name = agentName(provider);
@@ -858,7 +878,7 @@ function StepBody({
     setPending(false);
     if (result._tag === "Success") return true;
     if (!isAtomCommandInterrupted(result)) {
-      setError(commandFailureMessage(result) ?? gt`Could not sign in. Try again.`);
+      setError(commandFailureMessage(result, m) ?? gt`Could not sign in. Try again.`);
     }
     return false;
   };
@@ -908,13 +928,13 @@ function StepBody({
   // A method switch whose old sign-in did not stop reports here.
   const shownError = error ?? setup.signInErrors.get(instanceId) ?? null;
   const errorLine = shownError ? (
-    <p role="alert" className="mt-1 text-meta text-destructive">
+    <p role="alert" className="mt-1 text-xs text-destructive">
       {shownError}
     </p>
   ) : null;
   const copyLink =
     unopenedUrl !== null ? (
-      <Button size="xs" variant="secondary" onClick={() => copyToClipboard(unopenedUrl, undefined)}>
+      <Button size="xs" variant="outline" onClick={() => copyToClipboard(unopenedUrl, undefined)}>
         {isCopied ? <CheckIcon /> : <CopyIcon />}
         <T>Copy link</T>
       </Button>
@@ -927,8 +947,7 @@ function StepBody({
         return (
           <StepTitle done>
             {provider.version
-              ? // oxlint-disable-next-line t3code/no-dot-separated-text -- Main's translated Welcome installed version string, asserted by WelcomePage test.
-                gt`Installed · ${{ version: provider.version }}`
+              ? gt`Installed · ${{ version: provider.version }}`
               : gt({ context: "agent setup step" })`Installed`}
           </StepTitle>
         );
@@ -953,6 +972,7 @@ function StepBody({
       const running = isInstallRunning(install);
       const startError = setup.installErrors.get(instanceId) ?? null;
       const failed = startError !== null || install?.phase === "failed";
+      const installerNote = vendorInstallerNote(provider, install);
       const command = isFirstClassAgentDriver(provider.driver)
         ? vendorCliInstallCommand(provider.driver, platform)
         : null;
@@ -960,27 +980,32 @@ function StepBody({
         <>
           {title}
           {running && install?.totalBytes ? (
-            <Meter
-              aria-hidden
-              value={install.downloadedBytes}
-              max={install.totalBytes}
-              className="mt-2 w-48 max-w-full"
-            />
+            <div className="mt-2 h-0.5 w-48 max-w-full rounded-full bg-border">
+              <div
+                className="h-0.5 rounded-full bg-foreground"
+                style={{
+                  width: `${Math.min(100, Math.round((install.downloadedBytes / install.totalBytes) * 100))}%`,
+                }}
+              />
+            </div>
           ) : null}
           {failed ? (
             <p role="alert" className="mt-0.5 text-destructive">
               {startError ?? install?.message ?? gt`Could not install.`}
             </p>
           ) : (
-            <StepText>
+            <>
               {running ? (
-                <InstallProgressText install={install} />
+                <StepText>
+                  <InstallProgressText install={install} />
+                </StepText>
               ) : setup.preparing.has(instanceId) ? (
-                gt`Starting the official installer…`
-              ) : (
-                gt`Installs with the official installer.`
-              )}
-            </StepText>
+                <StepText>{gt`Starting the official installer…`}</StepText>
+              ) : null}
+            </>
+          )}
+          {installerNote === null ? null : (
+            <StepText dir={textDirection(m(installerNote))}>{m(installerNote)}</StepText>
           )}
           <StepActions>
             {!running && !setup.preparing.has(instanceId) ? (
@@ -1052,11 +1077,12 @@ function StepBody({
             </p>
           ) : (
             <StepText>
-              {step.status === "verifying"
-                ? gt`Checking your sign-in…`
-                : step.status === "stopped" && !starting
-                  ? gt`Sign-in stopped.`
-                  : gt`Getting the sign-in page ready…`}
+              {step.message ??
+                (step.status === "verifying"
+                  ? gt`Checking your sign-in…`
+                  : step.status === "stopped" && !starting
+                    ? gt`Sign-in stopped.`
+                    : gt`Getting the sign-in page ready…`)}
             </StepText>
           )}
           <StepActions>
@@ -1087,6 +1113,7 @@ function StepBody({
           <StepTitle done>
             {gt`${{ host }} opened`}{" "}
             <span className="text-muted-foreground">
+              ·{" "}
               <InlineButton tone="muted" onClick={() => openPage(step.url)}>
                 <T>Open again</T>
               </InlineButton>
@@ -1202,7 +1229,7 @@ function StepBody({
           </StepText>
           {/* The one place the Welcome page names ChatGPT: Codex's device code needs this setting. */}
           {provider.driver === "codex" ? (
-            <p className="mt-1 text-meta text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               <T>First time? Turn on device code sign-in in ChatGPT security settings.</T>
             </p>
           ) : null}
@@ -1253,6 +1280,37 @@ function StepBody({
         </>
       );
     }
+    case "plaintextStorage": {
+      const title = <StepTitle done={done}>{gt`Save your sign-in`}</StepTitle>;
+      if (!current || flowId === null) return title;
+      const question = m(plaintextStorageQuestion(name, environmentLabel));
+      return (
+        <>
+          {title}
+          <StepText dir={textDirection(question)}>{question}</StepText>
+          <StepActions>
+            <ProviderAuthPlaintextChoice
+              size="xs"
+              disabled={disabled}
+              onChoose={(allow) =>
+                void send(() =>
+                  respond({
+                    environmentId,
+                    input: {
+                      instanceId,
+                      flowId,
+                      interactionId: step.interactionId,
+                      response: { type: "plaintextStorage", allow },
+                    },
+                  }),
+                )
+              }
+            />
+          </StepActions>
+          {errorLine}
+        </>
+      );
+    }
   }
 }
 
@@ -1292,7 +1350,7 @@ function CopyCodeStep({
   return (
     <>
       {title}
-      <code className="mt-1 block font-mono text-title [--type-title:1.5rem] tracking-widest text-foreground select-all">
+      <code className="mt-1 block font-mono text-2xl tracking-widest text-foreground select-all">
         {code}
       </code>
       {error}
@@ -1393,7 +1451,7 @@ function OtherWaysToSignIn({
         <Button
           key={method.id}
           size="xs"
-          variant="secondary"
+          variant="outline"
           disabled={disabled}
           onClick={() => {
             setOpen(false);
@@ -1404,7 +1462,7 @@ function OtherWaysToSignIn({
         </Button>
       ))}
       {terminalAvailable ? (
-        <Button size="xs" variant="secondary" disabled={disabled} onClick={onUseTerminal}>
+        <Button size="xs" variant="outline" disabled={disabled} onClick={onUseTerminal}>
           <T>Use a terminal</T>
         </Button>
       ) : null}

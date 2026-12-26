@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  cliArchivePlatformKey,
   cliArchiveTarCommand,
   cliReleaseAssetUrl,
   newestCliReleaseVersion,
@@ -28,6 +29,16 @@ describe("cliRelease", () => {
       "D:\\Win\\System32\\tar.exe",
     );
     expect(cliArchiveTarCommand("win32", {})).toBe("C:\\Windows\\System32\\tar.exe");
+  });
+
+  it("selects only Linux and Windows archives for the fork", () => {
+    const version = "0.1.19-nightly.20261226.6820-pr28845.4";
+    for (const arch of ["x64", "arm64"]) {
+      expect(cliArchivePlatformKey("linux", arch, version)).toBe(`linux-${arch}`);
+      expect(cliArchivePlatformKey("win32", arch, version)).toBe(`win32-${arch}`);
+      expect(cliArchivePlatformKey("darwin", arch, version)).toBeUndefined();
+    }
+    expect(cliArchivePlatformKey("darwin", "arm64", "1.2.3")).toBe("darwin-arm64");
   });
 
   it("downloads fork archives and checksums from the fork release", () => {

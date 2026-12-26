@@ -1,19 +1,18 @@
-import { T, Var, msg, useGT, useLocale } from "gt-react";
-import { m } from "~/i18n/messages";
+import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
+import { useMessages, T, Var, msg, useGT, useLocale } from "gt-react";
+
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   listBrowserMicrophones,
   updateMicrophoneOrder,
   type BrowserMicrophone,
 } from "../../speech/browserMicrophones";
-import type {
-  EnvironmentId,
-  EnvironmentSpeechModel,
-  EnvironmentSpeechStatus,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@t3tools/contracts/speech";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleAlertIcon, MicIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import {
@@ -22,18 +21,15 @@ import {
   preferMicrophone,
   preferredMicrophone,
 } from "../../speech/microphoneOrder";
-import { useEnvironment } from "../../state/environments";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { useEnvironmentLabel } from "../../state/environments";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
 import { useEnvironmentScope } from "../../state/session";
-import { languageLabel } from "../settings/SpeechLanguageSelect";
 import { Button } from "../ui/button";
-import { Meter } from "../ui/meter";
 import { Dialog } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 
-interface VoiceInputSetupProps {
+export const VoiceInputSetup = memo(function VoiceInputSetup(props: {
   environmentId: EnvironmentId | null;
   open: boolean;
   step: number;
@@ -48,21 +44,13 @@ interface VoiceInputSetupProps {
   onDownload(): void;
   onCancelDownload(): void;
   onStartRecording(): void;
-}
-
-export function VoiceInputSetup(props: VoiceInputSetupProps) {
-  const [everOpened, setEverOpened] = useState(props.open);
-  if (props.open && !everOpened) setEverOpened(true);
-  if (!everOpened) return null;
-  return <VoiceInputSetupDialog {...props} />;
-}
-
-function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
+}) {
+  const m = useMessages();
   const gt = useGT();
   const locale = useLocale();
   const navigate = useNavigate();
-  const environment = useEnvironment(props.environmentId);
-  const languageName = props.language ? languageLabel(props.language, locale) : null;
+  const environmentLabel = useEnvironmentLabel(props.environmentId);
+  const languageName = props.language ? speechLanguageLabel(props.language, locale) : null;
   const canManage = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
   const order = useClientSettings(microphoneOrder);
   const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
@@ -119,24 +107,24 @@ function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
           title={props.step === 0 ? gt`Set up voice input` : gt`Voice input is ready`}
           description={
             props.step === 0
-              ? environment?.label != null
-                ? gt`Download a speech model once. Your audio is transcribed on ${{ destination: environment.label }}.`
+              ? environmentLabel !== null
+                ? gt`Download a speech model once. Your audio is transcribed on ${{ destination: environmentLabel }}.`
                 : gt`Download a speech model once. Your audio is transcribed on your transcription environment.`
               : gt`Pick a microphone, then start talking.`
           }
         />
         <WizardPanel>
           {props.step === 0 ? (
-            <section className="space-y-3 text-body">
+            <section className="space-y-3 text-sm">
               {model ? (
-                <div className="space-y-3 rounded-card surface-card p-3">
+                <div className="space-y-3 rounded-lg border border-border/70 bg-card/60 p-3">
                   <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="min-w-0 truncate text-label">{model.name}</h3>
-                    <span className="shrink-0 text-meta text-muted-foreground tabular-nums">
+                    <h3 className="min-w-0 truncate font-medium">{model.name}</h3>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                       {gt`${{ size: Math.round(model.size / 1024 / 1024) }} MB`}
                     </span>
                   </div>
-                  <p className="text-meta text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {model.recommended && props.language ? (
                       <T>
                         Recommended for <Var>{languageName}</Var>. Includes a 1.2 MB silence
@@ -148,14 +136,20 @@ function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
                   </p>
                   {props.downloading ? (
                     <div role="status" className="space-y-1.5">
-                      <Meter
+                      <div
                         role="progressbar"
                         aria-label={gt`Speech model download progress`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
                         aria-valuenow={progress ?? undefined}
-                        value={progress ?? 0}
-                        max={100}
-                      />
-                      <p className="text-meta text-muted-foreground tabular-nums">
+                        className="h-1 overflow-hidden rounded-full bg-muted forced-colors:border"
+                      >
+                        <div
+                          className="h-full bg-primary transition-[width] duration-200 forced-colors:bg-[Highlight]"
+                          style={{ width: `${progress ?? 0}%` }}
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         {model.state === "verifying"
                           ? gt`Verifying…`
                           : progress === null
@@ -171,14 +165,14 @@ function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
                 </p>
               ) : null}
               {props.error ? (
-                <p role="alert" className="flex items-start gap-1.5 text-destructive-foreground">
+                <p role="alert" className="flex items-start gap-1.5 text-destructive">
                   <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                   {props.error}
                 </p>
               ) : null}
             </section>
           ) : (
-            <section className="space-y-2 text-body">
+            <section className="space-y-2 text-sm">
               <label className="sr-only" htmlFor="voice-setup-microphone">
                 <T>Microphone</T>
               </label>
@@ -238,7 +232,7 @@ function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
                 </Button>
               </div>
               {microphoneError ? (
-                <p role="alert" className="text-meta text-muted-foreground">
+                <p role="alert" className="text-xs text-muted-foreground">
                   {microphoneError}
                 </p>
               ) : null}
@@ -259,7 +253,7 @@ function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
               </Button>
             ) : null}
             {props.downloading ? (
-              <Button variant="secondary" disabled={!canManage} onClick={props.onCancelDownload}>
+              <Button variant="outline" disabled={!canManage} onClick={props.onCancelDownload}>
                 <T>Cancel download</T>
               </Button>
             ) : null}
@@ -295,4 +289,4 @@ function VoiceInputSetupDialog(props: VoiceInputSetupProps) {
       </WizardPopup>
     </Dialog>
   );
-}
+});

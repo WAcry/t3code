@@ -1,13 +1,11 @@
-import type {
-  ComposerContextClipboardFragment,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 
 import { resolveThreadCurrentPullRequestLink } from "./threadPullRequests.ts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export interface ThreadReferenceCopyTarget {
@@ -31,7 +29,7 @@ export function threadChipCopyTarget(
   threadRef: ScopedThreadRef,
   title: string,
   hostedAppUrl?: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ThreadReferenceCopyTarget {
   const record = threadContextRecord(threadRef, title);
   return {
@@ -55,7 +53,7 @@ export function resolveThreadReferenceCopyTarget(
     readonly linkedPullRequestUrl?: string | null;
     readonly hostedAppUrl?: string;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ThreadReferenceCopyTarget | null {
   if (input.openPanelPullRequestUrl === null) return null;
   const pullRequestUrl =
@@ -63,22 +61,13 @@ export function resolveThreadReferenceCopyTarget(
     resolveThreadCurrentPullRequestLink(input.pullRequests ?? [])?.url ??
     input.linkedPullRequestUrl;
   return pullRequestUrl
-    ? pullRequestCopyTarget(pullRequestUrl, "PR", resolve)
+    ? {
+        kind: "pull-request",
+        value: pullRequestUrl,
+        description: pullRequestUrl,
+        clipboardTarget: "pull request link",
+        successTitle: resolve(msg("PR link copied")),
+        failureTitle: resolve(msg("Failed to copy PR link")),
+      }
     : threadChipCopyTarget(input.threadRef, input.title, input.hostedAppUrl, resolve);
-}
-
-/** `shortLabel` is the forge's name for it: "PR", or "MR" on GitLab. */
-export function pullRequestCopyTarget(
-  url: string,
-  shortLabel = "PR",
-  resolve: M = mFallback,
-): ThreadReferenceCopyTarget {
-  return {
-    kind: "pull-request",
-    value: url,
-    description: url,
-    clipboardTarget: "pull request link",
-    successTitle: resolve(msg`${{ shortLabel }} link copied`),
-    failureTitle: resolve(msg`Failed to copy ${{ shortLabel }} link`),
-  };
 }

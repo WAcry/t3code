@@ -1,9 +1,10 @@
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_LAYOUT_SETTINGS,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
+  type ClientSettings,
+} from "@t3tools/contracts/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const persistenceMocks = vi.hoisted(() => ({
@@ -44,7 +45,8 @@ describe("client settings hydration", () => {
     timestampFormat: "12-hour" as const,
     favorites: [{ provider: ProviderInstanceId.make("codex_work"), model: "gpt-5.6" }],
   };
-  const complete = (current: ClientSettings) => ({ ...current, fontSmoothing: false });
+  const onboardingCompletedAt = "2026-09-05T12:00:00.000Z";
+  const complete = (current: ClientSettings) => ({ ...current, onboardingCompletedAt });
 
   it("waits for saved model preferences before applying the first server edit", async () => {
     const provider = ProviderInstanceId.make("codex_work");
@@ -84,7 +86,7 @@ describe("client settings hydration", () => {
     expect(persistenceMocks.setClientSettings).not.toHaveBeenCalled();
     expect(getClientSettings()).toBe(DEFAULT_CLIENT_SETTINGS);
 
-    const completedSettings = { ...savedSettings, fontSmoothing: false };
+    const completedSettings = { ...savedSettings, onboardingCompletedAt };
     await expect(persistClientSettingsUpdate(complete)).resolves.toEqual(completedSettings);
     expect(persistenceMocks.setClientSettings).toHaveBeenCalledExactlyOnceWith(completedSettings);
     expect(persistenceMocks.getClientSettings).toHaveBeenCalledTimes(2);
@@ -189,8 +191,8 @@ describe("mergeEnvironmentSettings", () => {
   });
 });
 
-describe("client settings update persistence", () => {
-  it("keeps the old value after a failed save and preserves preferences on retry", async () => {
+describe("onboarding completion persistence", () => {
+  it("keeps onboarding incomplete after a failed save and preserves preferences on retry", async () => {
     const failure = new Error("disk full");
     const persist = vi
       .fn<(settings: typeof DEFAULT_CLIENT_SETTINGS) => Promise<void>>()
@@ -207,16 +209,17 @@ describe("client settings update persistence", () => {
       ],
     };
     __setClientSettingsForTests(existingSettings);
+    const onboardingCompletedAt = "2026-09-01T12:00:00.000Z";
     const complete = (current: typeof DEFAULT_CLIENT_SETTINGS) => ({
       ...current,
-      fontSmoothing: false,
+      onboardingCompletedAt,
     });
 
     await expect(persistClientSettingsUpdate(complete, persist)).rejects.toBe(failure);
     expect(getClientSettings()).toBe(existingSettings);
-    expect(getClientSettings().fontSmoothing).toBe(true);
+    expect(getClientSettings().onboardingCompletedAt).toBeNull();
 
-    const completedSettings = { ...existingSettings, fontSmoothing: false };
+    const completedSettings = { ...existingSettings, onboardingCompletedAt };
     await expect(persistClientSettingsUpdate(complete, persist)).resolves.toEqual(
       completedSettings,
     );

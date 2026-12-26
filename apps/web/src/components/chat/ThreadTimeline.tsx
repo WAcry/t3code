@@ -1,15 +1,16 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { resolveHandoffEndpoints } from "@t3tools/client-runtime/handoff";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
-import { useTimelineVisibleTurnItems } from "../../state/entities";
+import { useThreadNodes, useTimelineVisibleTurnItems } from "../../state/entities";
 import {
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
   resolveThreadSwitchTimeline,
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
+import { FileLinkOpenerContext } from "../files/fileLinkOpener";
+import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { MessagesTimeline } from "./MessagesTimeline";
 
 /**
@@ -29,7 +30,8 @@ export function ThreadTimeline({
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
   threadDetailRef: ScopedThreadRef | null;
-  entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems">;
+  /** Without the nodes: every tool call replaces them, so the timeline reads them itself. */
+  entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems" | "nodes">;
   /** A local draft's optimistic rows; null for a server thread. */
   draftEntries: ReadonlyArray<TimelineEntry> | null;
   activeThreadKey: string | null;
@@ -37,11 +39,13 @@ export function ThreadTimeline({
   detailLoading: boolean;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  const nodes = useThreadNodes(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(
     activeThreadKey,
     {
       ...entriesInput,
+      nodes,
       visibleTurnItems,
     },
     remembered,
@@ -60,34 +64,9 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
-  const initialSideChatRun = timelineProps.parentThreadLink?.sideChat
-    ? timelineProps.runs.find((run) => run.ordinal === 1)
-    : undefined;
-  const handoffEntry = initialSideChatRun
-    ? displayedEntries.find(
-        (entry) =>
-          entry.kind === "event" &&
-          entry.projectedItem.item.type === "handoff" &&
-          entry.projectedItem.item.status === "completed" &&
-          entry.projectedItem.item.runId === initialSideChatRun.id,
-      )
-    : undefined;
-  const handoff =
-    handoffEntry?.kind === "event" && handoffEntry.projectedItem.item.type === "handoff"
-      ? resolveHandoffEndpoints(handoffEntry.projectedItem.item, timelineProps.runs)
-      : undefined;
   return (
-    <MessagesTimeline
-      {...timelineProps}
-      syncing={syncing}
-      timelineEntries={
-        handoffEntry ? displayedEntries.filter((entry) => entry !== handoffEntry) : displayedEntries
-      }
-      parentThreadLink={
-        handoff && timelineProps.parentThreadLink
-          ? { ...timelineProps.parentThreadLink, handoff }
-          : (timelineProps.parentThreadLink ?? null)
-      }
-    />
+    <FileLinkOpenerContext value={openFileLinkFromChat}>
+      <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+    </FileLinkOpenerContext>
   );
 }

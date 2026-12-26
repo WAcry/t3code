@@ -30,3 +30,27 @@ describe("dialog initial focus", () => {
     },
   );
 });
+
+it("hands the keyboard back to the newly focused pane after a confirmation", async () => {
+  resetConfirmDialogForTests();
+  await using screen = await render(
+    <>
+      <div data-layout-strip="">
+        <button type="button">Close tab</button>
+        <div data-layout-pane-focused="true">
+          <div contentEditable role="textbox" aria-label="Message" />
+        </div>
+      </div>
+      <ConfirmDialogHost />
+    </>,
+  );
+  screen.getByRole("button", { name: "Close tab" }).element().focus();
+  let confirmation: Promise<boolean> | undefined;
+  await act(() => {
+    confirmation = requestConfirmDialog("Close tab?");
+  });
+  await expect.element(page.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect(confirmation).resolves.toBe(false);
+  await expect.element(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+});

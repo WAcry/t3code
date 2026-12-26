@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
 
 import { selectThreadRelationshipShells } from "./entities";
@@ -16,11 +16,10 @@ const shell = (id: string, parentThreadId: string | null = null) =>
 const threadId = "current" as OrchestrationV2ThreadShell["id"];
 
 describe("selectThreadRelationshipShells", () => {
-  it("keeps the thread, its parent, its siblings, its children and the threads its projection names", () => {
+  it("keeps the thread, its parent, its children and the threads its projection names", () => {
     const threads = [
       shell("current", "parent"),
       shell("parent"),
-      shell("sibling", "parent"),
       shell("child", "current"),
       shell("subagent-child"),
       shell("workflow-member"),
@@ -48,7 +47,6 @@ describe("selectThreadRelationshipShells", () => {
     ).toEqual([
       "current",
       "parent",
-      "sibling",
       "child",
       "subagent-child",
       "workflow-member",

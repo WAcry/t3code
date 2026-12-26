@@ -8,7 +8,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   PreviewAnnotationPayload,
   PreviewAnnotationRect,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import * as Cause from "effect/Cause";
@@ -24,7 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -196,6 +196,7 @@ const managerLayer = (
         register: () => Effect.void,
         recordMetrics: () => Effect.void,
         shutdown: Effect.void,
+        mainRendererGone: Stream.empty,
       }),
     ),
     Layer.provideMerge(DesktopBrowserHost.layer),
@@ -622,11 +623,14 @@ describe("PreviewManager", () => {
   );
 
   effectIt.effect.each([
-    ["darwin", true, false, true],
-    ["linux", false, true, true],
+    ["darwin", true, false, "r", "KeyR", true],
+    ["linux", false, true, "r", "KeyR", true],
+    ["linux", false, true, "к", "KeyR", true],
+    ["linux", false, true, "p", "KeyR", false],
+    ["linux", false, true, "'", "KeyR", false],
   ] as const)(
-    "reloads the preview only on the platform refresh chord: %s meta=%s ctrl=%s",
-    ([platform, meta, control, expected]) =>
+    "reloads the preview only on the platform refresh chord: %s meta=%s ctrl=%s key=%s code=%s",
+    ([platform, meta, control, key, code, expected]) =>
       withManager(
         (manager) =>
           Effect.gen(function* () {
@@ -637,7 +641,7 @@ describe("PreviewManager", () => {
             const preventDefault = vi.fn();
             preview.listeners.get("before-input-event")!(
               { preventDefault } as never,
-              { type: "keyDown", key: "r", meta, control, shift: false, alt: false } as never,
+              { type: "keyDown", key, code, meta, control, shift: false, alt: false } as never,
             );
             expect(preventDefault).toHaveBeenCalledTimes(expected ? 1 : 0);
             expect(preview.reload).toHaveBeenCalledTimes(expected ? 1 : 0);
@@ -683,6 +687,8 @@ describe("PreviewManager", () => {
           navigationHistory: {
             canGoBack: () => true,
             canGoForward: () => true,
+            getActiveIndex: () => 1,
+            getEntryAtIndex: () => ({ url: "http://localhost:5173/" }),
             goBack: navigated,
             goForward: navigated,
           },
@@ -739,11 +745,14 @@ describe("PreviewManager", () => {
         const goBack = vi.fn();
         const goForward = vi.fn();
         const send = vi.fn();
-        let canGoBack = false;
+        // Electron counts the webview's initial about:blank as a back entry.
+        let firstEntryUrl = "about:blank";
         Object.assign(preview.webContents, {
           navigationHistory: {
-            canGoBack: () => canGoBack,
+            canGoBack: () => true,
             canGoForward: () => true,
+            getActiveIndex: () => 1,
+            getEntryAtIndex: (index: number) => (index === 0 ? { url: firstEntryUrl } : undefined),
             goBack,
             goForward,
           },
@@ -768,7 +777,7 @@ describe("PreviewManager", () => {
         expect(press("mouseUp", "back")).toHaveBeenCalledOnce();
         expect(goBack).not.toHaveBeenCalled();
 
-        canGoBack = true;
+        firstEntryUrl = "http://localhost:5173/";
         expect(press("mouseDown", "back")).toHaveBeenCalledOnce();
         expect(goBack).not.toHaveBeenCalled();
         expect(press("mouseUp", "back")).toHaveBeenCalledOnce();
@@ -793,6 +802,66 @@ describe("PreviewManager", () => {
         ]);
       }),
     ),
+  );
+
+  effectIt.effect.each(["darwin", "win32", "linux"] as const)(
+    "forwards layout keydowns from a focused guest to its own host on %s",
+    (platform) =>
+      withManager(
+        (manager) =>
+          Effect.gen(function* () {
+            const preview = makeFaviconWebContents();
+            const send = vi.fn();
+            Object.assign(preview.webContents, {
+              hostWebContents: { isDestroyed: () => false, send },
+            });
+            fromId.mockReturnValue(preview.webContents);
+            yield* manager.createTab("tab_layout");
+            yield* manager.registerWebview("tab_layout", 42);
+            yield* manager.setForwardedKeyChords([parseKeybindingShortcut("mod+alt+z")!]);
+            const beforeInput = preview.listeners.get("before-input-event")!;
+            const key = {
+              type: "keyDown",
+              key: "z",
+              code: "KeyY",
+              meta: platform === "darwin",
+              control: platform !== "darwin",
+              alt: true,
+              shift: false,
+            };
+            const press = (overrides: Partial<Electron.Input> = {}) => {
+              const preventDefault = vi.fn();
+              beforeInput({ preventDefault } as never, { ...key, ...overrides } as never);
+              return preventDefault;
+            };
+            expect(press()).toHaveBeenCalledOnce();
+            expect(send).toHaveBeenCalledExactlyOnceWith("desktop:preview-forwarded-key-chord", {
+              key: "z",
+              code: "KeyY",
+              metaKey: key.meta,
+              ctrlKey: key.control,
+              altKey: true,
+              shiftKey: false,
+            });
+            expect(press({ isAutoRepeat: true })).toHaveBeenCalledOnce();
+            expect(press({ key: "y", code: "KeyZ" })).not.toHaveBeenCalled();
+            expect(press({ isComposing: true })).not.toHaveBeenCalled();
+            expect(press({ type: "keyUp" })).not.toHaveBeenCalled();
+            yield* manager.setForwardedShortcuts([
+              { command: "preview.find", shortcut: parseKeybindingShortcut("mod+alt+z")! },
+            ]);
+            expect(press()).not.toHaveBeenCalled();
+            expect(send).toHaveBeenCalledTimes(1);
+            yield* manager.setForwardedShortcuts([]);
+            yield* manager.setForwardedKeyChords([]);
+            expect(press()).not.toHaveBeenCalled();
+            yield* manager.setForwardedKeyChords([parseKeybindingShortcut("mod+alt+z")!]);
+            Object.assign(preview.webContents, { focusedFrame: null });
+            expect(press()).not.toHaveBeenCalled();
+            expect(send).toHaveBeenCalledTimes(1);
+          }),
+        platform,
+      ),
   );
 
   effectIt.effect("keeps editing and forwarded shortcuts in whichever tab holds focus", () =>
@@ -823,6 +892,20 @@ describe("PreviewManager", () => {
         expect(
           (older.webContents as Electron.WebContents).setIgnoreMenuShortcuts,
         ).toHaveBeenLastCalledWith(false);
+        // Dvorak types "," on KeyW: Settings stays live and the tab is not closed as mod+w.
+        yield* manager.setForwardedShortcuts([
+          { command: "view.reopenClosed", shortcut },
+          { command: "rightPanel.close", shortcut: parseKeybindingShortcut("mod+w")! },
+        ]);
+        beforeInput(
+          { preventDefault: vi.fn() } as never,
+          { ...key, key: ",", code: "KeyW", shift: false } as never,
+        );
+        expect(
+          (older.webContents as Electron.WebContents).setIgnoreMenuShortcuts,
+        ).toHaveBeenLastCalledWith(false);
+        expect(send).not.toHaveBeenCalled();
+        yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
 
         const preventDefault = vi.fn();
         beforeInput({ preventDefault } as never, { ...key, key: "T", shift: true } as never);
@@ -842,28 +925,22 @@ describe("PreviewManager", () => {
         );
         expect(focus).toHaveBeenCalledOnce();
         expect(send).toHaveBeenCalledTimes(2);
-        yield* manager.setForwardedKeyChords([
-          { key: "z", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false },
-        ]);
-        const layoutPreventDefault = vi.fn();
-        beforeInput(
-          { preventDefault: layoutPreventDefault } as never,
-          { ...key, key: "z", code: "KeyY", alt: true, shift: false } as never,
-        );
-        expect(layoutPreventDefault).toHaveBeenCalledOnce();
-        layoutPreventDefault.mockClear();
-        beforeInput(
-          { preventDefault: layoutPreventDefault } as never,
-          { ...key, key: "y", code: "KeyZ", alt: true, shift: false } as never,
-        );
-        expect(layoutPreventDefault).not.toHaveBeenCalled();
-        yield* manager.setForwardedKeyChords([]);
         send.mockClear();
         focus.mockClear();
         yield* manager.setForwardedShortcuts([
           { command: "thread.copyReference", shortcut: parseKeybindingShortcut("mod+shift+c")! },
         ]);
-        beforeInput({ preventDefault } as never, { ...key, key: "C", shift: true } as never);
+        const copyKey = { ...key, key: "C", code: "KeyC", shift: true };
+        // A layout gets one keydown to resolve the focused pane. Closing it restores menu routing.
+        yield* manager.setForwardedKeyChords([parseKeybindingShortcut("mod+shift+c")!]);
+        beforeInput({ preventDefault } as never, copyKey as never);
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+          "desktop:preview-forwarded-key-chord",
+          expect.objectContaining({ key: "C", code: "KeyC" }),
+        );
+        send.mockClear();
+        yield* manager.setForwardedKeyChords([]);
+        beforeInput({ preventDefault } as never, copyKey as never);
         expect(focus).toHaveBeenCalledOnce();
         expect(send).toHaveBeenLastCalledWith("desktop:menu-action", "thread.copyReference");
         expect(focus.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
@@ -1254,13 +1331,24 @@ describe("PreviewManager", () => {
     const detachListeners = new Set<(event: unknown, reason?: string) => void>();
     let chromiumDetaches = 0;
     let destroyed = false;
+    let devToolsOpened = false;
+    const openDevTools = vi.fn(() => {
+      devToolsOpened = true;
+    });
+    const closeDevTools = vi.fn(() => {
+      devToolsOpened = false;
+      listeners.get("devtools-closed")?.();
+    });
     const wc = {
       id,
       isDestroyed: () => destroyed,
       isDevToolsOpened: () => {
         if (destroyed) throw new TypeError("Object has been destroyed");
-        return false;
+        return devToolsOpened;
       },
+      devToolsWebContents: { focus: vi.fn() },
+      openDevTools,
+      closeDevTools,
       getType: () => "webview",
       getURL: () => "http://localhost:5173/README.md",
       getTitle: () => "README.md",
@@ -1303,6 +1391,8 @@ describe("PreviewManager", () => {
       attach,
       detach,
       sendCommand,
+      openDevTools,
+      closeDevTools,
       chromiumDetach,
       detachListenerCount: () => detachListeners.size,
       destroy: () => {
@@ -1311,6 +1401,65 @@ describe("PreviewManager", () => {
       },
     };
   };
+
+  effectIt.effect("closes open DevTools when DevTools is requested again", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const guest = makeAttachingGuest(49);
+        fromId.mockReturnValue(guest.wc);
+        yield* manager.createTab("tab_devtools");
+        yield* manager.registerWebview("tab_devtools", 49);
+
+        yield* manager.openDevTools("tab_devtools");
+        expect(guest.openDevTools).toHaveBeenCalledTimes(1);
+
+        yield* manager.openDevTools("tab_devtools");
+        expect(
+          guest.closeDevTools,
+          "a second request should close the open DevTools",
+        ).toHaveBeenCalledTimes(1);
+      }),
+    ),
+  );
+
+  effectIt.effect("closes DevTools when the close arrives before they finish opening", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const guest = makeAttachingGuest(50);
+        const events = new NodeEvents.EventEmitter();
+        let state = "closed" as "closed" | "opening" | "open";
+        // Electron reports DevTools closed until "devtools-opened", but a close cancels the opening.
+        Object.assign(guest.wc, {
+          on: events.on.bind(events),
+          once: events.once.bind(events),
+          off: events.off.bind(events),
+          isDevToolsOpened: () => state === "open",
+          devToolsWebContents: { executeJavaScript: async () => undefined },
+          openDevTools: () => {
+            state = "opening";
+          },
+          closeDevTools: () => {
+            if (state === "closed") return;
+            state = "closed";
+            events.emit("devtools-closed");
+          },
+        });
+        fromId.mockReturnValue(guest.wc);
+        yield* manager.createTab("tab_devtools_opening");
+        yield* manager.registerWebview("tab_devtools_opening", 50);
+
+        yield* manager.openDevTools("tab_devtools_opening");
+        yield* manager.closeDevTools("tab_devtools_opening");
+        if (state === "opening") {
+          state = "open";
+          events.emit("devtools-opened");
+        }
+        yield* Effect.yieldNow;
+
+        expect(state, "DevTools should not stay open after a close").toBe("closed");
+      }),
+    ),
+  );
 
   effectIt.effect(
     "releases a Chromium-detached debugger session without reattaching before destroy",
@@ -1510,7 +1659,7 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("tells the server when a tab it renders natively closes", () =>
+  effectIt.effect("tells the server when a tab it renders natively is recorded and closes", () =>
     Effect.gen(function* () {
       const host = yield* DesktopBrowserHost.DesktopBrowserHost;
       const serverTab = { threadId: "thread-1", tabId: "server-tab-1" };
@@ -1538,6 +1687,10 @@ describe("PreviewManager", () => {
       yield* manager.createTab("tab_1", { serverTab });
       yield* manager.registerWebview("tab_1", 42);
       expect(yield* nextType).toBe("attached");
+      yield* manager.startRecording("tab_1");
+      expect(yield* Queue.take(lines)).toContain('"recording":true');
+      yield* manager.stopRecording("tab_1");
+      expect(yield* Queue.take(lines)).toContain('"recording":false');
       yield* manager.closeTab("tab_1");
       expect(yield* nextType).toBe("detached");
     }).pipe(Effect.provide(managerLayer())),

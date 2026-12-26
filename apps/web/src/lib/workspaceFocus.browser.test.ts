@@ -1,14 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { DraftId } from "../composerDraftStore";
-import { selectFocusedTab } from "../layout/layoutModel";
-import { useLayoutStore } from "../layout/layoutStore";
-import {
-  createWorkspaceFocusController,
-  holdSurfaceFocusOrigin,
-  isReturnedSurfaceFocus,
-} from "./workspaceFocus";
+import { fakeTimers } from "../../test/render";
+import { createWorkspaceFocusController } from "./workspaceFocus";
 
 function setup() {
   const root = document.createElement("div");
@@ -49,125 +41,25 @@ function conversationScroller(height: number) {
   return timeline;
 }
 
+/** After a garbage collection, a pop-out's event recreates the root as its own window's class. */
+function moveToPopoutRealm(root: ShadowRoot) {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const view = frame.contentWindow as Window & typeof globalThis;
+  Object.setPrototypeOf(root, view.ShadowRoot.prototype);
+  return { [Symbol.dispose]: () => frame.remove() };
+}
+
+/** Markup parsed from HTML in a pop-out is made by the pop-out's window. */
+function moveElementToPopoutRealm(element: HTMLPreElement) {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const view = frame.contentWindow as Window & typeof globalThis;
+  Object.setPrototypeOf(element, view.HTMLPreElement.prototype);
+  return { [Symbol.dispose]: () => frame.remove() };
+}
+
 describe("workspace area focus", () => {
-  it("returns a closing surface to its origin and leaves focus elsewhere alone", () => {
-    using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const composer = fixture.area("composer", 2);
-    const panel = fixture.area("panel", 4);
-    sidebar.button.focus();
-    const release = holdSurfaceFocusOrigin(panel.element, document.activeElement);
-    // Opening another pane can blur the original control before the new pane takes focus.
-    sidebar.button.blur();
-    panel.button.focus();
-    release();
-    expect(document.activeElement).toBe(sidebar.button);
-    expect(isReturnedSurfaceFocus()).toBe(true);
-
-    const releaseAgain = holdSurfaceFocusOrigin(panel.element, document.activeElement);
-    panel.button.focus();
-    composer.button.focus();
-    expect(isReturnedSurfaceFocus()).toBe(false);
-    releaseAgain();
-    expect(document.activeElement).toBe(composer.button);
-  });
-
-  it("ignores an initial origin already inside the surface host so reusing the host never steals layout focus back", () => {
-    using fixture = setup();
-    const original = useLayoutStore.getState().layout;
-    using _restore = { [Symbol.dispose]: () => useLayoutStore.setState({ layout: original }) };
-    const ref = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("draft"));
-    useLayoutStore.getState().openTab({ kind: "surface", threadRef: ref, surfaceId: "file:a.ts" });
-    const tabA = selectFocusedTab(useLayoutStore.getState().layout)!;
-    useLayoutStore.getState().openTab({ kind: "surface", threadRef: ref, surfaceId: "file:b.ts" });
-    const tabB = selectFocusedTab(useLayoutStore.getState().layout)!;
-
-    const host = fixture.append(`<div data-layout-tab-id="${tabA.id}"></div>`);
-    const panel = fixture.area("panel", 4, host);
-    panel.button.focus();
-    const release = holdSurfaceFocusOrigin(host, document.activeElement);
-    release();
-
-    expect(selectFocusedTab(useLayoutStore.getState().layout)?.id).toBe(tabB.id);
-  });
-
-  it("cycles through matching areas in separate panes and remembers each control", () => {
-    using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const firstPane = fixture.append('<div data-layout-tab-id="first"></div>');
-    const secondPane = fixture.append('<div data-layout-tab-id="second"></div>');
-    const first = fixture.area("composer", 2, firstPane);
-    const second = fixture.area("composer", 2, secondPane);
-    const remembered = document.createElement("button");
-    remembered.textContent = "Second control";
-    second.element.append(remembered);
-    remembered.focus();
-    sidebar.button.focus();
-    expect(fixture.controller.move(1)).toBe(true);
-    expect(document.activeElement).toBe(first.button);
-    expect(fixture.controller.move(1)).toBe(true);
-    expect(document.activeElement).toBe(remembered);
-    expect(fixture.controller.move(-1)).toBe(true);
-    expect(document.activeElement).toBe(first.button);
-  });
-
-  it("waits for a requested panel in its originating pane", async () => {
-    using fixture = setup();
-    const firstPane = fixture.append('<div data-layout-tab-id="first"></div>');
-    const secondPane = fixture.append('<div data-layout-tab-id="second"></div>');
-    const composer = fixture.area("composer", 2, firstPane);
-    fixture.area("panel", 4, secondPane);
-    composer.button.focus();
-    fixture.controller.request({ area: "panel" });
-    const panel = fixture.area("panel", 4, firstPane);
-    await vi.waitFor(() => expect(document.activeElement).toBe(panel.button));
-  });
-
-  it("waits for the requested thread's surface instead of another panel", async () => {
-    using fixture = setup();
-    const original = useLayoutStore.getState().layout;
-    using _restore = { [Symbol.dispose]: () => useLayoutStore.setState({ layout: original }) };
-    const otherRef = scopeThreadRef(EnvironmentId.make("other"), ThreadId.make("thread"));
-    const targetRef = scopeThreadRef(EnvironmentId.make("target"), ThreadId.make("thread"));
-    useLayoutStore.getState().openTab({ kind: "surface", threadRef: otherRef, surfaceId: "diff" });
-    const otherTab = selectFocusedTab(useLayoutStore.getState().layout)!;
-    useLayoutStore
-      .getState()
-      .openTab(
-        { kind: "surface", threadRef: targetRef, surfaceId: "diff" },
-        { placement: "new-column" },
-      );
-    const targetTab = selectFocusedTab(useLayoutStore.getState().layout)!;
-    const otherPane = fixture.append("<div></div>");
-    otherPane.dataset.layoutTabId = otherTab.id;
-    const other = fixture.area("panel", 4, otherPane);
-    other.button.focus();
-    fixture.controller.request({
-      area: "panel",
-      surface: { threadKey: scopedThreadKey(targetRef), surfaceId: "diff" },
-    });
-    const targetPane = fixture.append("<div></div>");
-    targetPane.dataset.layoutTabId = targetTab.id;
-    const target = fixture.area("panel", 4, targetPane);
-    await vi.waitFor(() => expect(document.activeElement).toBe(target.button));
-  });
-
-  it("skips a pane outside the clipped layout viewport", () => {
-    using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const clip = fixture.append(
-      '<div data-layout-clip="" style="position:relative;width:100px;height:100px;overflow:hidden"></div>',
-    );
-    const pane = document.createElement("div");
-    pane.dataset.layoutTabId = "offscreen";
-    pane.style.cssText = "position:absolute;left:200px;top:0;width:100px;height:100px";
-    clip.append(pane);
-    fixture.area("composer", 2, pane);
-    sidebar.button.focus();
-    expect(fixture.controller.move(1)).toBe(true);
-    expect(document.activeElement).toBe(sidebar.button);
-  });
-
   it("cycles in workspace order in both directions, independent of DOM order", () => {
     using fixture = setup();
     const panel = fixture.area("panel", 3);
@@ -186,6 +78,56 @@ describe("workspace area focus", () => {
     expect(document.activeElement).toBe(sidebar.button);
     fixture.controller.move(-1);
     expect(document.activeElement).toBe(panel.button);
+  });
+
+  it("returns to an editor whose shadow root belongs to a pop-out's window", () => {
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const panel = fixture.area("panel", 3);
+    const editor = document.createElement("div");
+    editor.contentEditable = "true";
+    editor.textContent = "const a = 1;";
+    const host = document.createElement("div");
+    panel.element.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.append(editor);
+    using _popout = moveToPopoutRealm(root);
+
+    editor.focus();
+    fixture.controller.move(-1);
+    expect(document.activeElement).toBe(composer.button);
+    fixture.controller.move(1);
+    expect(host.shadowRoot!.activeElement).toBe(editor);
+  });
+
+  it("returns to a code block parsed from HTML in a pop-out", () => {
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const conversation = fixture.area("conversation", 1);
+    const timeline = conversationScroller(100);
+    timeline.innerHTML = '<pre tabindex="0">const a = 1;</pre>';
+    conversation.element.append(timeline);
+    const code = timeline.querySelector("pre")!;
+    using _popout = moveElementToPopoutRealm(code);
+
+    code.focus();
+    fixture.controller.move(1);
+    expect(document.activeElement).toBe(composer.button);
+    fixture.controller.move(-1);
+    expect(document.activeElement).toBe(code);
+  });
+
+  it("recovers focus when a focused code block parsed in a pop-out is removed", async () => {
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const conversation = fixture.area("conversation", 1);
+    conversation.element.insertAdjacentHTML("beforeend", '<pre tabindex="0">const a = 1;</pre>');
+    const code = conversation.element.querySelector("pre")!;
+    using _popout = moveElementToPopoutRealm(code);
+
+    code.focus();
+    code.remove();
+    await vi.waitFor(() => expect(document.activeElement).toBe(composer.button));
   });
 
   it("skips hidden, inert, and maximized-away areas", () => {
@@ -249,43 +191,6 @@ describe("workspace area focus", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(expected));
   });
 
-  it("recovers inside a pane's content, never to its tab strip, and leaves a page's hidden list to the page", async () => {
-    using fixture = setup();
-    const page = fixture.area("workflows", 20);
-    page.element.insertAdjacentHTML(
-      "afterbegin",
-      '<header data-pane-header=""><span data-layout-tab-strip-slot="" class="contents"><button>New thread</button></span><button data-layout-new-tab="" aria-label="New tab"></button></header>',
-    );
-    // Entering the page, as Pull Requests and Issues request, lands in it too.
-    expect(fixture.controller.focus("workflows")).toBe(true);
-    expect(document.activeElement).toBe(page.button);
-    const answer = document.createElement("button");
-    answer.textContent = "Answer";
-    page.element.append(answer);
-    answer.focus();
-    answer.remove();
-    await vi.waitFor(() => expect(document.activeElement).toBe(page.button));
-
-    // A narrow page hides its list while the detail shows and reads its keys on the body.
-    const section = document.createElement("section");
-    const list = document.createElement("div");
-    list.setAttribute("role", "listbox");
-    list.tabIndex = 0;
-    list.dataset.workspaceFocusDefault = "";
-    section.append(list);
-    page.element.append(section);
-    list.focus();
-    const frames: FrameRequestCallback[] = [];
-    using _frames = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => frames.push(callback));
-    section.hidden = true;
-    // The browser's focus fixup for the hidden list, without waiting for its next frame.
-    list.blur();
-    for (const frame of frames.splice(0)) frame(0);
-    expect(document.activeElement).toBe(document.body);
-  });
-
   it.each([
     ["side chat prompt", "removed"],
     ["side chat Send button", "disabled"],
@@ -323,6 +228,28 @@ describe("workspace area focus", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(composer.button));
   });
 
+  it("waits for the selected tab's content while a kept document panel stays mounted", () => {
+    using fixture = setup();
+    const panel = fixture.area("panel", 3);
+    const content = document.createElement("div");
+    content.setAttribute("data-right-panel-surface-content", "");
+    const kept = document.createElement("div");
+    kept.setAttribute("data-right-panel-kept-surface", "");
+    kept.inert = true;
+    kept.append(document.createElement("button"));
+    // A file panel still loading its chunk has a wrapper and nothing in it.
+    const loading = document.createElement("div");
+    loading.setAttribute("data-right-panel-kept-surface", "");
+    content.append(kept, loading);
+    panel.element.append(content);
+    expect(fixture.controller.focus("panel")).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    const loaded = document.createElement("button");
+    loading.append(loaded);
+    expect(fixture.controller.focus("panel")).toBe(true);
+    expect(kept.contains(document.activeElement)).toBe(false);
+  });
+
   it("focuses a side chat's message input when the panel opens on it", () => {
     using fixture = setup();
     const panel = fixture.area("panel", 3);
@@ -346,18 +273,94 @@ describe("workspace area focus", () => {
     expect(document.activeElement).toBe(bringBack);
   });
 
-  it("cycles to the launcher and returns there when a panel disappears", async () => {
+  it("visits a side chat's areas in the panel's place in the cycle", () => {
     using fixture = setup();
     const sidebar = fixture.area("sidebar", 0);
-    const launcher = fixture.area("launcher", 1);
+    const conversation = fixture.area("conversation", 1);
+    const composer = fixture.area("composer", 2);
     const panel = fixture.area("panel", 4);
+    const pane = panel.element.appendChild(document.createElement("div"));
+    const sideConversation = fixture.area("conversation", 1, pane);
+    const sideComposer = fixture.area("composer", 2, pane);
+    const terminal = fixture.area("terminal", 5);
+    const cycle = [
+      sidebar.button,
+      conversation.element,
+      composer.button,
+      sideConversation.element,
+      sideComposer.button,
+      panel.button,
+      terminal.button,
+    ];
     sidebar.button.focus();
-    expect(fixture.controller.move(1)).toBe(true);
-    expect(document.activeElement).toBe(launcher.button);
-    expect(fixture.controller.move(1)).toBe(true);
-    expect(document.activeElement).toBe(panel.button);
-    panel.element.hidden = true;
-    await vi.waitFor(() => expect(document.activeElement).toBe(launcher.button));
+    for (const expected of [...cycle.slice(1), sidebar.button]) {
+      fixture.controller.move(1);
+      expect(document.activeElement).toBe(expected);
+    }
+    for (const expected of cycle.toReversed()) {
+      fixture.controller.move(-1);
+      expect(document.activeElement).toBe(expected);
+    }
+  });
+
+  it("leaves lost focus to a requested panel that is still loading", async () => {
+    using _timers = fakeTimers();
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const panel = fixture.area("panel", 3);
+    const surface = document.createElement("div");
+    surface.dataset.rightPanelSurfaceContent = "";
+    panel.element.append(surface);
+    const visited = vi.fn();
+    composer.button.addEventListener("focus", visited);
+
+    panel.button.focus();
+    fixture.controller.request({ area: "panel" });
+    panel.button.remove();
+    vi.advanceTimersByTime(100);
+    expect(visited).not.toHaveBeenCalled();
+
+    const loaded = document.createElement("button");
+    surface.append(loaded);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(document.activeElement).toBe(loaded);
+  });
+
+  it("recovers focus lost during a request once the request times out", async () => {
+    using _timers = fakeTimers();
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const details = fixture.area("details", 3);
+
+    details.button.focus();
+    fixture.controller.request({ area: "panel" });
+    details.button.remove();
+    await vi.advanceTimersByTimeAsync(2100);
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect([composer.element, details.element]).toContain(
+      document.activeElement?.closest("[data-workspace-area]"),
+    );
+  });
+
+  it("recovers focus lost during a request when a key press cancels the request", async () => {
+    using _timers = fakeTimers();
+    using fixture = setup();
+    const composer = fixture.area("composer", 2);
+    const details = fixture.area("details", 3);
+
+    details.button.focus();
+    fixture.controller.request({ area: "panel" });
+    details.button.remove();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(document.activeElement).toBe(document.body);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    await vi.advanceTimersByTimeAsync(2100);
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect([composer.element, details.element]).toContain(
+      document.activeElement?.closest("[data-workspace-area]"),
+    );
   });
 
   it("waits for a requested area to mount", async () => {
@@ -366,153 +369,5 @@ describe("workspace area focus", () => {
     fixture.controller.request({ area: "pull-requests" });
     const list = fixture.area("pull-requests", 1);
     await vi.waitFor(() => expect(document.activeElement).toBe(list.button));
-  });
-
-  it("cycles through every area of each visible pane and skips inactive tabs", () => {
-    using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const first = fixture.append('<div data-layout-tab-id="first"></div>');
-    const firstTabs = fixture.area("tabs", 0.5, first);
-    const firstConversation = fixture.area("conversation", 1, first);
-    const firstComposer = fixture.area("composer", 2, first);
-    const second = fixture.append('<div data-layout-tab-id="second"></div>');
-    const secondTabs = fixture.area("tabs", 0.5, second);
-    const secondConversation = fixture.area("conversation", 1, second);
-    const secondComposer = fixture.area("composer", 2, second);
-    const inactive = fixture.append('<div data-layout-tab-id="inactive" inert></div>');
-    fixture.area("composer", 2, inactive);
-    sidebar.button.focus();
-    for (const target of [
-      firstTabs.button,
-      firstConversation.element,
-      firstComposer.button,
-      secondTabs.button,
-      secondConversation.element,
-      secondComposer.button,
-      sidebar.button,
-    ]) {
-      expect(fixture.controller.move(1)).toBe(true);
-      expect(document.activeElement).toBe(target);
-    }
-    fixture.controller.move(-1);
-    expect(document.activeElement).toBe(secondComposer.button);
-    fixture.controller.move(-1);
-    expect(document.activeElement).toBe(secondConversation.element);
-  });
-
-  it("restores panel controls independently in panes with the same surface key", () => {
-    using fixture = setup();
-    const sidebar = fixture.area("sidebar", 0);
-    const first = fixture.append('<div data-layout-tab-id="first"></div>');
-    const firstPanel = fixture.area("panel", 3, first);
-    firstPanel.element.dataset.workspaceFocusKey = "panel:files";
-    const firstControl = document.createElement("button");
-    firstControl.setAttribute("aria-label", "Expand folder");
-    firstPanel.element.append(firstControl);
-    const second = fixture.append('<div data-layout-tab-id="second"></div>');
-    const secondPanel = fixture.area("panel", 3, second);
-    secondPanel.element.dataset.workspaceFocusKey = "panel:files";
-    const secondControl = firstControl.cloneNode() as HTMLButtonElement;
-    secondPanel.element.append(secondControl);
-    firstControl.focus();
-    secondControl.focus();
-    sidebar.button.focus();
-    fixture.controller.move(1);
-    expect(document.activeElement).toBe(firstControl);
-    fixture.controller.move(1);
-    expect(document.activeElement).toBe(secondControl);
-  });
-
-  it("targets content and panel requests in the focused pane", () => {
-    using fixture = setup();
-    const first = fixture.append('<div data-layout-tab-id="first"></div>');
-    fixture.area("composer", 2, first);
-    const firstPanel = fixture.area("panel", 3, first);
-    const second = fixture.append(
-      '<div data-layout-tab-id="second" data-layout-pane-focused="true"></div>',
-    );
-    const composer = fixture.area("composer", 2, second);
-    const panel = fixture.area("panel", 3, second);
-    expect(fixture.controller.focus("content")).toBe(true);
-    expect(document.activeElement).toBe(composer.button);
-    expect(fixture.controller.focus("panel")).toBe(true);
-    expect(document.activeElement).toBe(panel.button);
-    composer.element.hidden = true;
-    expect(fixture.controller.focus("content")).toBe(true);
-    expect(document.activeElement).toBe(panel.button);
-    expect(fixture.controller.move(-1, "panel")).toBe(true);
-    expect(document.activeElement).toBe(firstPanel.button);
-    panel.button.focus();
-    panel.element.hidden = true;
-    expect(fixture.controller.focus("content")).toBe(false);
-    const mountedComposer = fixture.area("composer", 2, second);
-    expect(fixture.controller.focus("content")).toBe(true);
-    expect(document.activeElement).toBe(mountedComposer.button);
-  });
-
-  it("changes keyboard ownership only when explicitly moving focus to a pane", () => {
-    using fixture = setup();
-    const original = useLayoutStore.getState().layout;
-    using _restore = { [Symbol.dispose]: () => useLayoutStore.setState({ layout: original }) };
-    useLayoutStore.getState().openTab({
-      kind: "chat",
-      target: { kind: "draft", draftId: DraftId.make("focus-first") },
-    });
-    const firstTab = selectFocusedTab(useLayoutStore.getState().layout)!;
-    useLayoutStore
-      .getState()
-      .openTab(
-        { kind: "chat", target: { kind: "draft", draftId: DraftId.make("focus-second") } },
-        { placement: "new-column" },
-      );
-    const secondTab = selectFocusedTab(useLayoutStore.getState().layout)!;
-    const first = fixture.append("<div></div>");
-    first.dataset.layoutTabId = firstTab.id;
-    const firstComposer = fixture.area("composer", 2, first);
-    const second = fixture.append("<div></div>");
-    second.dataset.layoutTabId = secondTab.id;
-    const secondComposer = fixture.area("composer", 2, second);
-    firstComposer.button.focus();
-    expect(selectFocusedTab(useLayoutStore.getState().layout)?.id).toBe(secondTab.id);
-    secondComposer.button.focus();
-    fixture.controller.move(-1);
-    expect(document.activeElement).toBe(firstComposer.button);
-    expect(selectFocusedTab(useLayoutStore.getState().layout)?.id).toBe(firstTab.id);
-  });
-
-  it("keeps layout focus where it moved when the pane it left goes inert", () => {
-    using fixture = setup();
-    const original = useLayoutStore.getState().layout;
-    using _restore = { [Symbol.dispose]: () => useLayoutStore.setState({ layout: original }) };
-    const frames: FrameRequestCallback[] = [];
-    using _frames = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => frames.push(callback));
-    const openDraft = (draftId: string) => {
-      useLayoutStore
-        .getState()
-        .openTab(
-          { kind: "chat", target: { kind: "draft", draftId: DraftId.make(draftId) } },
-          { placement: "new-column" },
-        );
-      return selectFocusedTab(useLayoutStore.getState().layout)!;
-    };
-    const chatTab = openDraft("inert-chat");
-    const terminalTab = openDraft("inert-terminal");
-    const nextTab = openDraft("inert-next");
-    const chat = fixture.append("<div></div>");
-    chat.dataset.layoutTabId = chatTab.id;
-    fixture.area("composer", 2, chat);
-    const terminalPane = fixture.append("<div></div>");
-    terminalPane.dataset.layoutTabId = terminalTab.id;
-    const terminal = fixture.area("terminal", 5, terminalPane);
-    useLayoutStore.getState().focusTab(terminalTab.id);
-    terminal.button.focus();
-    useLayoutStore.getState().focusTab(nextTab.id);
-    terminal.button.blur();
-    terminalPane.inert = true;
-    for (const frame of frames.splice(0)) frame(0);
-    expect(selectFocusedTab(useLayoutStore.getState().layout)?.id).toBe(nextTab.id);
-    expect(document.activeElement).toBe(document.body);
   });
 });

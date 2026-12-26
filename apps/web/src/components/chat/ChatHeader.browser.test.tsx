@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -18,15 +18,15 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
     }) as never,
 }));
 vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
-  useThreadActionMenu: () => ({ openMenu, closeMenu: () => {}, readMenu: () => null }),
+  useThreadActionMenu: ({ threadRef }) => ({
+    openMenu: () => openMenu(threadRef?.threadId),
+    closeMenu: () => {},
+    readMenu: () => null,
+  }),
 }));
 
 import { render } from "../../../test/render";
-import { showLayoutTabMenu } from "../../layout/PaneTabs";
-import { LayoutPaneContext, useLayoutPane } from "../../layout/layoutPaneContext";
-import { findLayoutTab } from "../../layout/layoutModel";
-import { useLayoutStore } from "../../layout/layoutStore";
-import { ensureLocalApi } from "../../localApi";
+import { LayoutPaneContext } from "../../layout/layoutPaneContext";
 import { ChatHeader } from "./ChatHeader";
 
 function header(title: string) {
@@ -38,9 +38,11 @@ function header(title: string) {
         activeThreadTitle={title}
         isServerThread
         activeProject={null}
-        parentThreadLink={null}
-        onOpenThread={() => {}}
+        originTitle={null}
+        originDescription={null}
+        onOpenOrigin={() => {}}
         rightPanelOpen={false}
+        onNewThreadInProject={() => {}}
       />
       <div tabIndex={0}>Outside rename</div>
     </>
@@ -90,27 +92,74 @@ it.each(["blur", "Enter"] as const)(
   },
 );
 
-it("preserves a concurrent title update when an untouched tab menu rename ends", async () => {
-  persisted.title = "New thread";
-  const content = { kind: "launcher", id: "rename-target", context: null } as const;
-  useLayoutStore.getState().openTab(content, { placement: "active-pane", position: "end" });
-  const tabId = findLayoutTab(useLayoutStore.getState().layout, (tab) => tab.content === content)!
-    .tab.id;
-  function TabHeader({ title }: { title: string }) {
-    return (
-      <LayoutPaneContext value={{ ...useLayoutPane(), tabId }}>{header(title)}</LayoutPaneContext>
-    );
-  }
-  await using screen = await render(<TabHeader title={persisted.title} />);
-  using _menu = vi.spyOn(ensureLocalApi().contextMenu, "show").mockResolvedValue("rename");
-  await showLayoutTabMenu(tabId, { x: 0, y: 0 }, []);
-  const input = screen.getByRole("textbox", { name: "Thread title" });
-  await expect.element(input).toHaveValue("New thread");
+it("keeps a tab's thread menu and origin menu separate inside a split pane", async () => {
+  openMenu.mockClear();
+  const openOrigin = vi.fn();
+  await using screen = await render(
+    <LayoutPaneContext
+      value={{
+        tabId: "chat-tab",
+        paneId: "right-pane",
+        split: true,
+        narrow: false,
+        leadingEdge: false,
+        trailingEdge: true,
+        focused: true,
+        related: false,
+        visible: true,
+      }}
+    >
+      <ChatHeader
+        activeThreadEnvironmentId={EnvironmentId.make("environment")}
+        activeThreadId={ThreadId.make("thread")}
+        activeThreadTitle="Child thread"
+        isServerThread
+        activeProject={null}
+        originTitle="Parent thread"
+        originDescription="Open parent thread: Parent thread"
+        onOpenOrigin={openOrigin}
+        originThreadEnvironmentId={EnvironmentId.make("environment")}
+        originThreadId={ThreadId.make("parent")}
+        rightPanelOpen={false}
+      />
+    </LayoutPaneContext>,
+  );
+  const origin = screen.getByRole("button", { name: "Open parent thread: Parent thread" });
+  await origin.click();
+  expect(openOrigin).toHaveBeenCalledOnce();
+  await origin.click({ button: "right" });
+  expect(openMenu).toHaveBeenLastCalledWith("parent");
+  const title = screen.getByRole("button", { name: "Thread actions for Child thread" });
+  await expect.element(title).toHaveAttribute("data-layout-pane-tab", "chat-tab");
+  await title.click({ button: "right" });
+  expect(openMenu).toHaveBeenLastCalledWith("thread");
+});
 
-  persisted.title = "Fix login redirect";
-  await screen.rerender(<TabHeader title={persisted.title} />);
-  await userEvent.keyboard("{Enter}");
+it("does not open the current thread's menu when the parent is right-clicked", async () => {
+  openMenu.mockClear();
+  await using screen = await render(
+    <ChatHeader
+      activeThreadEnvironmentId={EnvironmentId.make("environment")}
+      activeThreadId={ThreadId.make("thread")}
+      activeThreadTitle="Child thread"
+      isServerThread
+      activeProject={null}
+      originTitle="Parent thread"
+      originDescription="Open parent thread: Parent thread"
+      onOpenOrigin={() => {}}
+      originThreadEnvironmentId={EnvironmentId.make("environment")}
+      originThreadId={ThreadId.make("parent")}
+      rightPanelOpen={false}
+    />,
+  );
+  await screen
+    .getByRole("button", { name: "Open parent thread: Parent thread" })
+    .click({ button: "right" });
+  expect(openMenu).not.toHaveBeenCalledWith("thread");
+  expect(openMenu).toHaveBeenLastCalledWith("parent");
 
-  await expect.element(input).not.toBeInTheDocument();
-  expect(persisted.title).toBe("Fix login redirect");
+  await screen
+    .getByRole("button", { name: "Thread actions for Child thread" })
+    .click({ button: "right" });
+  expect(openMenu).toHaveBeenLastCalledWith("thread");
 });

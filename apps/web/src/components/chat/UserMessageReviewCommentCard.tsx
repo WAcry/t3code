@@ -7,12 +7,8 @@ import {
 } from "@t3tools/shared/reviewCommentFormat";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
-import {
-  DIFF_SURFACE_THEME_UNSAFE_CSS,
-  getRenderablePatch,
-  useDiffThemeName,
-  resolveFileDiffPath,
-} from "../../lib/diffRendering";
+import diffThemeCss from "../../lib/diffTheme.css?inline";
+import { getRenderablePatch, useDiffThemeName, resolveFileDiffPath } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown from "../ChatMarkdown";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
@@ -41,18 +37,18 @@ export default function UserMessageReviewCommentCard({
   const sectionTitle = resolveReviewCommentSectionTitle(comment);
 
   return (
-    <div className="space-y-2 rounded-card border border-transparent surface-card p-3">
+    <div className="space-y-2 rounded-lg border border-border/70 bg-background/70 p-3">
       <div className="space-y-1">
-        <div className="text-label text-foreground">
+        <div className="text-xs font-medium text-foreground">
           {formatWorkspaceRelativePath(comment.filePath, ctx.workspaceRoot)}
         </div>
-        <div className="text-caption text-muted-foreground">
-          <span className="block">{reviewCommentRangeText(comment.rangeLabel, m)}</span>
-          <span className="block">{reviewCommentSectionText(sectionTitle, m)}</span>
+        <div className="text-2xs text-muted-foreground">
+          {reviewCommentSectionText(sectionTitle, m)} ·{" "}
+          {reviewCommentRangeText(comment.rangeLabel, m)}
         </div>
       </div>
       {comment.text.length > 0 && (
-        <div className="wrap-break-word text-body">
+        <div className="wrap-break-word text-sm">
           <ChatMarkdown
             text={comment.text}
             cwd={ctx.markdownCwd}
@@ -85,14 +81,14 @@ export default function UserMessageReviewCommentCard({
                 theme: diffThemeName,
                 themeType: renderedAppearance,
                 preferredHighlighter: PREFERRED_HIGHLIGHTER,
-                unsafeCSS: DIFF_SURFACE_THEME_UNSAFE_CSS,
+                unsafeCSS: diffThemeCss,
               }}
             />
           ))}
         </DiffWorkerPoolProvider>
       )}
       {renderablePatch?.kind === "raw" && (
-        <pre className="overflow-x-auto rounded-row surface-card p-2 text-meta">
+        <pre className="overflow-x-auto rounded-md bg-muted/40 p-2 text-xs">
           {renderablePatch.text}
         </pre>
       )}

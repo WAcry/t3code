@@ -1,4 +1,7 @@
-import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
+import {
+  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
+  type AssistantCitation,
+} from "@t3tools/contracts/assistantCitations";
 import { T, useGT, Var } from "gt-react";
 import {
   use,
@@ -182,8 +185,8 @@ export function AssistantCitationCommentEditor({
           placeholder={gt`Add an optional comment...`}
           rows={2}
           dir={textDirection(comment)}
-          className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-body outline-none text-foreground placeholder:text-muted-foreground max-sm:text-base"
-          value={speech.displayText}
+          className="field-sizing-content block max-h-40 min-h-16 w-full resize-none bg-transparent px-1 py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+          value={comment}
           // Only user input ends the question; dictation focuses the field programmatically when it lands.
           onChange={(event) => {
             setConfirmingDiscard(false);
@@ -213,16 +216,16 @@ export function AssistantCitationCommentEditor({
         />
       </TextFieldDictationCover>
       {commentTooLong ? (
-        <p role="status" className="pt-1 text-meta text-error-foreground">
+        <p role="status" className="pt-1 text-xs text-destructive">
           <T>
             Comments can contain up to{" "}
             <Var>{ASSISTANT_CITATION_MAX_COMMENT_LENGTH.toLocaleString(locale)}</Var> characters.
           </T>
         </p>
       ) : null}
-      <div className="@container mt-2 flex flex-wrap items-center justify-end gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         {confirmingDiscard ? (
-          <p role="status" className="me-auto text-meta text-muted-foreground">
+          <p role="status" className="me-auto text-xs text-muted-foreground">
             <T>Discard your comment?</T>
           </p>
         ) : null}
@@ -235,18 +238,7 @@ export function AssistantCitationCommentEditor({
           />
         ) : null}
         <TextFieldSpeechControls speech={speech} />
-        {!confirmingDiscard ? (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            // Escape cancels; keep Tab from the comment on Save so Enter cannot discard a new citation.
-            tabIndex={-1}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={cancel}
-          >
-            <T>Cancel</T>
-          </Button>
-        ) : null}
+        {/* Wrap as a pair so the recording pill never pushes Save alone onto a new row under Cancel. */}
         {confirmingDiscard ? (
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="destructive-outline" size="xs" onClick={discard}>
@@ -257,7 +249,17 @@ export function AssistantCitationCommentEditor({
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              // Escape cancels; keep Tab from the comment on Save so Enter cannot discard a new citation.
+              tabIndex={-1}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={cancel}
+            >
+              <T>Cancel</T>
+            </Button>
             <SharedTooltipTrigger
               disabled={commentTooLong}
               label={gt`Save to composer (${{ shortcut: saveShortcut }})`}
@@ -266,6 +268,7 @@ export function AssistantCitationCommentEditor({
                   size="xs"
                   disabled={submitDisabled}
                   onPointerDown={(event) => event.preventDefault()}
+                  data-citation-save=""
                   onClick={submit}
                 />
               }
@@ -278,7 +281,7 @@ export function AssistantCitationCommentEditor({
                   {canSend ? (
                     <span
                       aria-hidden="true"
-                      className="text-primary-foreground/70 @max-[21rem]:hidden"
+                      className="hidden text-primary-foreground/70 sm:inline"
                     >
                       {saveShortcut}
                     </span>
@@ -291,7 +294,7 @@ export function AssistantCitationCommentEditor({
                 label={gt`Save and send (${{ shortcut: sendShortcut }})`}
                 render={
                   <Button
-                    variant="secondary"
+                    variant="outline"
                     size="xs"
                     disabled={submitDisabled}
                     onPointerDown={(event) => event.preventDefault()}
@@ -300,7 +303,7 @@ export function AssistantCitationCommentEditor({
                 }
               >
                 {gt({ context: "verb, saves the citation comment and sends the message" })`Send`}
-                <span aria-hidden="true" className="text-muted-foreground @max-[21rem]:hidden">
+                <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
                   {sendShortcut}
                 </span>
               </SharedTooltipTrigger>

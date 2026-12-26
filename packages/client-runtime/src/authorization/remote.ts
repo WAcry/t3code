@@ -1,13 +1,12 @@
 import {
   AuthAccessTokenType,
-  type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
+  type AuthClientPresentationMetadata,
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-  type ClientConnectionMethod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -15,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import {
   executeEnvironmentHttpRequest,
+  hedgeIdempotentRequest,
   makeEnvironmentHttpApiGroupClient,
   RemoteEnvironmentAuthUndeclaredStatusError,
   type RemoteEnvironmentRequestError,
@@ -38,6 +38,21 @@ const clientMetadataTokenExchangeFields = (
       : {}),
   };
 };
+
+const CLIENT_ANALYTICS_PARAMS = [
+  "clientSurface",
+  "clientAppVersion",
+  "clientDeviceType",
+  "clientOs",
+  "clientWebDeployment",
+  "clientBrowser",
+  "clientOsMajorVersion",
+  "clientDeviceModel",
+  "connectionMethod",
+  "clientLabs",
+  "clientOwner",
+  "clientDevice",
+] as const;
 
 export const exchangeRemoteDpopAccessToken = Effect.fn(
   "clientRuntime.authorization.exchangeRemoteDpopAccessToken",
@@ -154,9 +169,13 @@ export const issueRemoteWebSocketTicket = Effect.fn(
     executeEnvironmentHttpRequest(
       environmentEndpointUrl(input.httpBaseUrl, webSocketTicketPath(use)),
       input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
-      use === undefined
-        ? client.webSocketTicket({ headers })
-        : client.webSocketTicketFor({ headers, params: { use } }),
+      // Bearer tickets are stateless and short-lived, so an unused duplicate is harmless.
+      // DPoP tickets are not hedged: the server rejects a replayed proof.
+      hedgeIdempotentRequest(
+        use === undefined
+          ? client.webSocketTicket({ headers })
+          : client.webSocketTicketFor({ headers, params: { use } }),
+      ),
     ),
   );
 });
@@ -194,31 +213,24 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
   );
 });
 
-function rpcSocketUrl(wsBaseUrl: string): URL {
+export function rpcSocketUrl(wsBaseUrl: string): URL {
   const url = new URL(wsBaseUrl);
+  // A saved endpoint can predate this fork. Keep auth and protocol negotiation intact.
+  for (const name of CLIENT_ANALYTICS_PARAMS) url.searchParams.delete(name);
   if (url.pathname === "" || url.pathname === "/") {
     url.pathname = "/ws";
   }
   return url;
 }
 
-export const resolveDirectBearerWebSocketConnection = Effect.fn(
-  "clientRuntime.authorization.resolveDirectBearerWebSocketConnection",
-)(
-  (input: {
-    readonly wsBaseUrl: string;
-    readonly bearerToken: string;
-    readonly connectionMethod?: ClientConnectionMethod;
-  }) =>
-    Effect.sync(() => {
-      const url = rpcSocketUrl(input.wsBaseUrl);
-      if (input.connectionMethod) url.searchParams.set("connectionMethod", input.connectionMethod);
-      return {
-        socketUrl: url.toString(),
-        socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
-      };
-    }),
-);
+export const resolveDirectBearerWebSocketConnection = (input: {
+  readonly wsBaseUrl: string;
+  readonly bearerToken: string;
+}) =>
+  Effect.sync(() => ({
+    socketUrl: rpcSocketUrl(input.wsBaseUrl).toString(),
+    socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
+  }));
 
 export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   "clientRuntime.authorization.resolveRemoteWebSocketConnectionUrl",
@@ -226,7 +238,6 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   readonly wsBaseUrl: string;
   readonly httpBaseUrl: string;
   readonly bearerToken: string;
-  readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
 }) {
   const issued = yield* issueRemoteWebSocketTicket({
@@ -238,7 +249,6 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
 
   const url = rpcSocketUrl(input.wsBaseUrl);
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
-  if (input.connectionMethod) url.searchParams.set("connectionMethod", input.connectionMethod);
   return url.toString();
 });
 
@@ -258,7 +268,6 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
     readonly url: string;
     readonly accessToken: string;
   }) => Effect.Effect<string, E>;
-  readonly connectionMethod?: ClientConnectionMethod;
   readonly timeoutMs?: number;
 }) {
   const ticketProof = yield* input.createProof({
@@ -288,6 +297,5 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
   url.searchParams.set("dpop", upgradeProof);
-  if (input.connectionMethod) url.searchParams.set("connectionMethod", input.connectionMethod);
   return url.toString();
 });

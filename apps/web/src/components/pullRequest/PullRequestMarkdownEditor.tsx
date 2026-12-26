@@ -1,10 +1,8 @@
 import { T, useGT } from "gt-react";
 import { useState } from "react";
-import {
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { cn } from "~/lib/utils";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -103,7 +101,7 @@ export function PullRequestMarkdownEditor({
         </Toggle>
       </ToggleGroup>
       {preview ? (
-        <div className="rounded-control surface-well px-3 py-2">
+        <div className="rounded-lg border border-border/60 px-3 py-2">
           {empty ? (
             <p className="text-xs text-muted-foreground">
               <T>Nothing to preview.</T>
@@ -138,7 +136,7 @@ export function PullRequestMarkdownEditor({
         </Button>
         <Button
           size="xs"
-          variant="secondary"
+          variant="outline"
           disabled={!canWriteSourceControl || saving || (empty && !allowEmpty)}
           onClick={() => {
             if (

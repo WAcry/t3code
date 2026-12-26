@@ -43,7 +43,7 @@ export function WorkspacePlane({ children }: { children: ReactNode }) {
   // Rendered matches keep the index workspace mounted during pending thread navigation.
   const atIndex = useMatch({ from: "/_chat/", shouldThrow: false, select: () => true }) === true;
   const { authGateState } = useRouteContext({ from: "__root__" });
-  const indexShowsLayout = useIndexShowsLayout(authGateState.status === "hosted-static");
+  const indexShowsLayout = useIndexShowsLayout(atIndex && authGateState.status === "hosted-static");
   const { layout, switches } = useLayoutRouteSync(canonicalTarget, atIndex);
   useDraftSurfaceCleanupOnLayoutClose();
   const workspaceOpen =

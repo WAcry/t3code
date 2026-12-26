@@ -7,17 +7,12 @@ import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import type {
-  EnvironmentId,
-  IssueTrackerKind,
-  PreviewSessionSnapshot,
-  ProjectId,
-  PullRequestState,
-  ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import type { PullRequestState } from "@t3tools/contracts/pullRequest";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
-import { surfaceTabTitle } from "../layout/surfaceTabLabels";
 import {
   Bot,
   FileDiff,
@@ -39,14 +34,13 @@ import {
   useProjects,
   useQuietThreadShell,
   useServerConfigs,
-  useThreadShells,
+  useQuietThreadShells,
 } from "~/state/entities";
 import {
   pullRequestEnvironment,
   pullRequestObservationReference,
   useSharedPullRequestSummary,
 } from "~/state/pullRequests";
-import { m, type MessageResolver } from "~/i18n/messages";
 import { issueEnvironment } from "~/state/issues";
 import { useEnvironmentQuery } from "~/state/query";
 
@@ -65,20 +59,6 @@ interface PullRequestTabStatus {
 }
 
 export type PullRequestTabStatusSeed = Pick<PullRequestTabStatus, "state" | "isDraft">;
-
-export function surfaceTitle(
-  surface: RightPanelSurface,
-  sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
-  terminalLabelsById: ReadonlyMap<string, string>,
-  resolve: MessageResolver = m,
-): string {
-  return surfaceTabTitle(
-    surface,
-    surface.kind === "preview" && surface.resourceId ? sessions[surface.resourceId] : null,
-    surface.kind === "terminal" ? terminalLabelsById.get(surface.activeTerminalId) : undefined,
-    resolve,
-  );
-}
 
 function PreviewFavicon({ capturedUrl, url }: { capturedUrl: string | null; url: string | null }) {
   const publicProviderUrl = faviconUrlForOrigin(url, 32);
@@ -99,7 +79,7 @@ function sameOrigin(left: string, right: string): boolean {
   }
 }
 
-export function previewFaviconOf(
+function previewFaviconOf(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   desktopByTabId: Readonly<Record<string, DesktopPreviewOverlay>>,
@@ -112,7 +92,7 @@ export function previewFaviconOf(
   return { url, capturedUrl };
 }
 
-export function SurfaceIcon({
+function SurfaceIcon({
   surface,
   previewUrl,
   previewCapturedUrl,
@@ -259,7 +239,7 @@ function PullRequestSurfaceIcon({
   const resolvedEnvironmentId =
     (surface.environmentId as EnvironmentId | undefined) ?? environmentId;
   const projects = useProjects();
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const project = projects.find(
     (entry) => entry.environmentId === resolvedEnvironmentId && entry.id === surface.projectId,
   );

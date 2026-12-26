@@ -3,24 +3,22 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type T3ProjectFile,
-  type ThreadGroup,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
   composerDraftHasUserContent,
   markPromotedDraftThreadByRef,
-  NO_PROJECTS_DRAFT_ID,
   type DraftId,
   type DraftThreadEnvMode,
   type DraftThreadState,
   useComposerDraftStore,
 } from "../composerDraftStore";
-import { useDraftSendOnOpenStore } from "../draftSendOnOpenStore";
+import { hasPendingKeys } from "../components/chat/pendingKeys";
+import { countPreparingComposerImages } from "../components/chat/preparingComposerImages";
 import { newDraftId, newThreadId } from "../lib/utils";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
@@ -142,10 +140,14 @@ export function createNewThreadHandler(router: AnyRouter) {
       setModelSelection,
       setPrompt,
     } = useComposerDraftStore.getState();
+    const hasContent = (id: DraftId) =>
+      hasPendingKeys(id) ||
+      countPreparingComposerImages(id) > 0 ||
+      composerDraftHasUserContent(getComposerDraft(id));
     // Never over text the user wrote: a draft can gain some while this awaits.
     const seedPrompt = (draftId: DraftId) => {
       if (options?.prompt === undefined) return;
-      if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
+      if (hasContent(draftId)) return;
       setPrompt(draftId, options.prompt);
     };
     const currentRouteTarget = getCurrentRouteTarget();
@@ -297,7 +299,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     const emptyStoredDraftThread =
       reusableStoredDraftThread &&
       !draftIdsInTabs.has(reusableStoredDraftThread.draftId) &&
-      !composerDraftHasUserContent(getComposerDraft(reusableStoredDraftThread.draftId))
+      !hasContent(reusableStoredDraftThread.draftId)
         ? reusableStoredDraftThread
         : null;
     const latestActiveDraftThread: DraftThreadState | null = currentRouteTarget
@@ -392,7 +394,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       latestActiveDraftThread.group?.id === group?.id &&
       latestActiveDraftThread.promotedTo == null &&
       !draftIdsInTabs.has(currentRouteTarget.draftId) &&
-      !composerDraftHasUserContent(getComposerDraft(currentRouteTarget.draftId))
+      !hasContent(currentRouteTarget.draftId)
     ) {
       if (
         hasBranchOption ||
@@ -459,28 +461,8 @@ export function createNewThreadHandler(router: AnyRouter) {
     const opened = await (anchor
       ? runInNewLayoutTab(open, { replaceTabId: anchor.tab.id })
       : open());
-    if (opened) takeNoProjectsDraft(opened.draftId);
     return opened;
   };
-}
-
-/**
- * What was typed on the no-projects home moves into the first thread opened
- * once a project exists, unless that thread already holds its own text.
- */
-function takeNoProjectsDraft(draftId: DraftId) {
-  const { getComposerDraft, moveComposerContent } = useComposerDraftStore.getState();
-  const sendOnMove = useDraftSendOnOpenStore.getState().armed;
-  if (
-    !composerDraftHasUserContent(getComposerDraft(NO_PROJECTS_DRAFT_ID)) ||
-    composerDraftHasUserContent(getComposerDraft(draftId))
-  ) {
-    if (sendOnMove) useDraftSendOnOpenStore.setState({ armed: false });
-    return;
-  }
-  moveComposerContent(NO_PROJECTS_DRAFT_ID, draftId);
-  // Send on the no-projects home: this draft sends what just moved in.
-  if (sendOnMove) useDraftSendOnOpenStore.setState({ armed: false, draftId });
 }
 
 export function resolveDefaultProjectRef(

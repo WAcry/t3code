@@ -1,4 +1,3 @@
-import { useId, useState, type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   canEditPullRequestMaintainerEdits,
@@ -7,35 +6,31 @@ import {
 } from "@t3tools/client-runtime/pull-request-editing";
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 import {
   ArrowUpRightIcon,
-  ArrowDownUpIcon,
   BookOpenIcon,
   CopyIcon,
   HammerIcon,
-  LinkIcon,
   LayoutPanelTopIcon,
+  LinkIcon,
   MessageCircleQuestionIcon,
   MoreHorizontalIcon,
   RotateCcwIcon,
   ScrollTextIcon,
   Trash2Icon,
-  FolderGit2Icon,
-  PencilIcon,
-  SquareTerminalIcon,
 } from "lucide-react";
-import { Select, msg, T, useGT, useMessages, Var, select } from "gt-react";
+import { Select, msg, T, useGT, useMessages, select } from "gt-react";
+import { useId, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
-import { m } from "~/i18n/messages";
 
 import { shortcutLabelForCommand } from "~/keybindings";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -52,26 +47,19 @@ import {
   MenuSeparator,
   MenuShortcut,
   MenuTrigger,
-  MenuGroup,
-  MenuGroupLabel,
 } from "../ui/menu";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { toastManager } from "../ui/toast";
-import {
-  ActOnEnvironmentPicker,
-  PullRequestCloseMenuItem,
-  type PerformPullRequestAction,
-} from "./PullRequestDetailActions";
+import { ActOnEnvironmentPicker, type PerformPullRequestAction } from "./PullRequestDetailActions";
 import {
   PULL_REQUEST_MERGE_METHOD_LABELS,
   pullRequestActionMenuHasGroup,
   readableFailure,
 } from "./pullRequestDetail.logic";
 import { PullRequestGlyph } from "./pullRequestIcons";
-import { type PickableEnvironment } from "./pullRequestProjectAssignment.logic";
+import type { PickableEnvironment } from "./pullRequestProjectAssignment.logic";
 import { PullRequestThreadLinks } from "./PullRequestThreadLinks";
 import { useInlineActionConfirm } from "./useInlineActionConfirm";
-import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -90,8 +78,6 @@ export function PullRequestActionsMenu({
   onThreadPickerOpenChange,
   refreshing,
   refreshFromHost,
-  timelineOrder,
-  onToggleTimelineOrder,
   handoff,
   attachesToComposer,
   askAboutPullRequest,
@@ -124,17 +110,21 @@ export function PullRequestActionsMenu({
   perform,
   openOnHostText,
   copyReference,
-  inlineConfirm,
-  showCheckout,
-  checkoutMenuItems,
-  onEditTitle,
-  repositoryUrl,
-  checkoutCommand,
 }: {
   environmentId: EnvironmentId;
   reference: PullRequestRef;
   pullRequestKey: string;
-  detail: PullRequestDetail;
+  detail: Pick<
+    PullRequestDetail,
+    | "url"
+    | "state"
+    | "isDraft"
+    | "headBranch"
+    | "capabilities"
+    | "viewerPermissions"
+    | "mergeQueue"
+    | "maintainerCanModify"
+  >;
   /** When the detail was last read; the detail itself keeps its older stamp across refreshes. */
   observedAt: number | undefined;
   terminology: ChangeRequestTerminology;
@@ -144,8 +134,6 @@ export function PullRequestActionsMenu({
   onThreadPickerOpenChange: (open: boolean) => void;
   refreshing: boolean;
   refreshFromHost: () => Promise<void>;
-  timelineOrder: "newest" | "oldest" | null;
-  onToggleTimelineOrder: () => void;
   handoff: string | null;
   attachesToComposer: boolean;
   askAboutPullRequest: () => void;
@@ -178,17 +166,12 @@ export function PullRequestActionsMenu({
   perform: PerformPullRequestAction;
   openOnHostText: string;
   copyReference: (value: string, failureTitle: string) => void;
-  inlineConfirm: ReturnType<typeof useInlineActionConfirm>;
-  showCheckout: boolean;
-  checkoutMenuItems: ReactNode;
-  onEditTitle: () => void;
-  repositoryUrl: string | null;
-  checkoutCommand: string | null;
 }) {
   const gt = useGT();
   const openLink = useOpenLink(threadRef);
   const resolve = useMessages();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const inlineConfirm = useInlineActionConfirm(pullRequestKey);
   const actionPending = pendingAction !== null;
   const maintainerEditsHintId = useId();
   const updatePullRequest = useAtomCommand(pullRequestEnvironment.update, {
@@ -224,8 +207,8 @@ export function PullRequestActionsMenu({
       setMaintainerEditsChoice(previousChoice);
       toastManager.add({
         type: "error",
-        title: m(msg("Could not save maintainer access")),
-        description: readableFailure(squashAtomCommandFailure(result), m(msg("Try again."))),
+        title: resolve(msg("Could not save maintainer access")),
+        description: readableFailure(squashAtomCommandFailure(result), resolve(msg("Try again."))),
       });
       return;
     }
@@ -302,19 +285,11 @@ export function PullRequestActionsMenu({
           <RefreshIcon size="sm" refreshing={refreshing} />
           <T context="verb, menu item">Refresh</T>
         </MenuItem>
-        {timelineOrder !== null ? (
-          <MenuItem onClick={onToggleTimelineOrder}>
-            <ArrowDownUpIcon className="size-3.5" />
-            {timelineOrder === "newest"
-              ? gt`Show oldest activity first`
-              : gt`Show newest activity first`}
-          </MenuItem>
-        ) : null}
         <MenuItem disabled={handoff !== null} onClick={askAboutPullRequest}>
-          <MessageCircleQuestionIcon className="mt-1 size-3.5 shrink-0 self-start sm:mt-0.5" />
+          <MessageCircleQuestionIcon className="mt-1 size-3.5 shrink-0 self-start" />
           <span className="flex min-w-0 flex-col">
             <span>{handoff === "ask" ? gt`Opening...` : gt`Ask a question`}</span>
-            <span className="text-meta text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {attachesToComposer
                 ? gt`Adds the ${select(
                     { term: changeRequestTermKind(terminology) },
@@ -336,7 +311,7 @@ export function PullRequestActionsMenu({
           </span>
         </MenuItem>
         <MenuItem disabled={handoff !== null} onClick={explainPullRequest}>
-          <BookOpenIcon className="mt-1 size-3.5 shrink-0 self-start sm:mt-0.5" />
+          <BookOpenIcon className="mt-1 size-3.5 shrink-0 self-start" />
           <span className="flex min-w-0 flex-col">
             <span>
               {handoff === "explain"
@@ -350,7 +325,7 @@ export function PullRequestActionsMenu({
                     },
                   )}`}
             </span>
-            <span className="text-meta text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               <T>A walk through the diff and what to read closely.</T>
             </span>
           </span>
@@ -370,23 +345,16 @@ export function PullRequestActionsMenu({
           </MenuItem>
         ) : null}
         {onOpenAsWorkspace ? (
-          // Its own workspace: the chat with its terminal, and this panel beside it.
           <MenuItem onClick={onOpenAsWorkspace}>
             <LayoutPanelTopIcon className="size-3.5" />
             <T>Open as workspace</T>
           </MenuItem>
         ) : null}
-        {showCheckout ? (
-          <>
-            <MenuSeparator />
-            {checkoutMenuItems}
-          </>
-        ) : null}
         {pickableEnvironments.length > 0 ? (
           <ActOnEnvironmentPicker
             environments={pickableEnvironments}
             value={actingEnvironmentId}
-            onChange={(next) => onActingEnvironmentChange(next)}
+            onChange={onActingEnvironmentChange}
             disabled={handoff !== null}
           />
         ) : null}
@@ -406,14 +374,14 @@ export function PullRequestActionsMenu({
                 <span>
                   <T>Allow edits from maintainers</T>
                 </span>
-                <span id={maintainerEditsHintId} className="text-meta text-muted-foreground">
+                <span id={maintainerEditsHintId} className="text-xs text-muted-foreground">
                   <T>
                     Maintainers can push to this branch. If your fork has workflows, this can also
                     give access to its secrets.
                   </T>
                 </span>
                 {maintainerEditsSaving ? (
-                  <span role="status" className="text-meta text-muted-foreground">
+                  <span role="status" className="text-xs text-muted-foreground">
                     <T>Saving…</T>
                   </span>
                 ) : null}
@@ -476,32 +444,24 @@ export function PullRequestActionsMenu({
             {showsMergeMethods ? (
               <>
                 {showsDraftToggle || showsMergeNow || showsAutoMerge ? <MenuSeparator /> : null}
-                <MenuGroup>
-                  <MenuGroupLabel>
-                    <T>Merge method</T>
-                  </MenuGroupLabel>
-                  <MenuRadioGroup
-                    value={selectedMergeMethod}
-                    onValueChange={(method) => {
-                      const selectedMethod = method as PullRequestMergeMethod;
-                      onSelectMergeMethod(selectedMethod);
-                    }}
-                  >
-                    {allowedMergeMethods.map((method) => (
-                      <MenuRadioItem
-                        key={method}
-                        value={method}
-                        disabled={actionPending}
-                        closeOnClick
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <PullRequestGlyph.merged className="size-3.5" />
-                          <span>{resolve(PULL_REQUEST_MERGE_METHOD_LABELS[method])}</span>
-                        </span>
-                      </MenuRadioItem>
-                    ))}
-                  </MenuRadioGroup>
-                </MenuGroup>
+                <MenuRadioGroup
+                  value={selectedMergeMethod}
+                  onValueChange={(method) => onSelectMergeMethod(method as PullRequestMergeMethod)}
+                >
+                  {allowedMergeMethods.map((method) => (
+                    <MenuRadioItem
+                      key={method}
+                      value={method}
+                      disabled={actionPending}
+                      closeOnClick
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <PullRequestGlyph.merged className="size-3.5" />
+                        <span>{resolve(PULL_REQUEST_MERGE_METHOD_LABELS[method])}</span>
+                      </span>
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
               </>
             ) : null}
             {pullRequestActionMenuHasGroup(
@@ -513,26 +473,10 @@ export function PullRequestActionsMenu({
             ) : null}
           </>
         ) : null}
-        {canEditPullRequestChangeRequest(detail) ? (
-          <MenuItem onClick={() => onEditTitle()}>
-            <PencilIcon className="size-3.5" />
-            <T>Edit title</T>
-          </MenuItem>
-        ) : null}
         <MenuItem onClick={(event) => void openLink(detail.url, { event }).catch(console.error)}>
           <ArrowUpRightIcon className="size-3.5" />
           {openOnHostText}
         </MenuItem>
-        {repositoryUrl ? (
-          <MenuItem
-            onClick={(event) => void openLink(repositoryUrl, { event }).catch(console.error)}
-          >
-            <FolderGit2Icon className="size-3.5" />
-            <T>
-              Open <Var>{detail.repository}</Var>
-            </T>
-          </MenuItem>
-        ) : null}
         <MenuItem
           onClick={() =>
             copyReference(
@@ -585,27 +529,41 @@ export function PullRequestActionsMenu({
             {shortcutLabelForCommand(keybindings, "pullRequest.copyNumber")}
           </MenuShortcut>
         </MenuItem>
-        {checkoutCommand ? (
-          <MenuItem
-            onClick={() =>
-              copyReference(checkoutCommand, resolve(msg("Failed to copy checkout command")))
-            }
-          >
-            <SquareTerminalIcon className="size-3.5" />
-            <T>Copy checkout command</T>
-          </MenuItem>
-        ) : null}
-        {detail.state === "open" && can("close") ? (
+        {can("close") ? (
           <>
             <MenuSeparator />
-            <PullRequestCloseMenuItem
-              singular={terminology.singular}
-              actionPending={actionPending}
-              perform={perform}
-              inlineConfirm={inlineConfirm}
-            />
+            <MenuItem
+              closeOnClick={inlineConfirm.isArmed("close")}
+              aria-label={
+                inlineConfirm.isArmed("close")
+                  ? gt`Confirm close?`
+                  : gt`Close ${select(
+                      { term: changeRequestTermKind(terminology) },
+                      {
+                        mr: "merge request",
+                        cr: "change request",
+                        other: "pull request",
+                      },
+                    )}`
+              }
+              variant="destructive"
+              disabled={actionPending}
+              {...inlineConfirm.props("close", () => void perform("close"))}
+            >
+              <PullRequestGlyph.closed className="size-3.5" />
+              {inlineConfirm.isArmed("close")
+                ? gt`Confirm close?`
+                : gt`Close ${select(
+                    { term: changeRequestTermKind(terminology) },
+                    {
+                      mr: "merge request",
+                      cr: "change request",
+                      other: "pull request",
+                    },
+                  )}`}
+            </MenuItem>
           </>
-        ) : detail.state === "closed" && can("reopen") ? (
+        ) : can("reopen") ? (
           <>
             <MenuSeparator />
             <MenuItem disabled={actionPending} onClick={() => void perform("reopen")}>
@@ -622,7 +580,7 @@ export function PullRequestActionsMenu({
               </T>
             </MenuItem>
           </>
-        ) : detail.state === "merged" && can("revert") ? (
+        ) : can("revert") ? (
           <>
             <MenuSeparator />
             <MenuItem
@@ -652,7 +610,7 @@ export function PullRequestActionsMenu({
                 <span>
                   {pendingAction === "delete-branch" ? gt`Deleting branch...` : gt`Delete branch`}
                 </span>
-                <span className="truncate text-meta text-muted-foreground">
+                <span dir="ltr" className="truncate text-xs text-muted-foreground">
                   {environmentConnected ? detail.headBranch : gt`Reconnect to delete this branch`}
                 </span>
               </span>

@@ -1,16 +1,12 @@
-import {
-  isListedThreadLineage,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
 import { fileBasename } from "@t3tools/shared/path";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
-import { threadSearchSubject, type ThreadSearchShell } from "./state/threadSearch.ts";
-import { mFallback, msg } from "gt-i18n";
+import type { ThreadOpenLedger, ThreadSearchShell } from "./state/threadSearch.ts";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
@@ -27,16 +23,19 @@ export function matchComposerProjectItems(input: {
 }) {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
-  return input.projects
-    .filter(
-      (project) =>
-        project.environmentId === input.environmentId &&
-        !project.archivedAt &&
-        !project.isScratch &&
-        // Match the project's own folder; its parent folders are shared with every other project.
-        (foldSearchQuery(project.title).includes(query) ||
-          foldSearchQuery(fileBasename(project.workspaceRoot)).includes(query)),
-    )
+  const exact: ComposerProjectCandidate[] = [];
+  const partial: ComposerProjectCandidate[] = [];
+  for (const project of input.projects) {
+    if (project.environmentId !== input.environmentId || project.archivedAt || project.isScratch)
+      continue;
+    const title = foldSearchQuery(project.title);
+    // Match the project's own folder; its parent folders are shared with every other project.
+    const folder = foldSearchQuery(fileBasename(project.workspaceRoot));
+    if (title === query || folder === query) exact.push(project);
+    else if (title.includes(query) || folder.includes(query)) partial.push(project);
+  }
+  return exact
+    .concat(partial)
     .slice(0, 5)
     .map((project) => ({
       id: `project:${project.environmentId}:${project.id}`,
@@ -60,26 +59,28 @@ export interface ComposerThreadItem {
 }
 
 /**
- * Threads from this server and linked machines, excluding subagents and other threads' side
- * chats. A bare `@` stays a file picker; `#` lists recent threads.
+ * Threads to reference from the composer, matched and ranked like the command
+ * palette, without subagent threads or other threads' side chats. The agent reads threads
+ * on its own server and on the machines it links to, so candidates stay within those, and a
+ * linked machine's threads say which machine they are on.
  */
-export function matchComposerThreadItems<Candidate extends ComposerThreadCandidate>(
+export function matchComposerThreadItems(
   input: {
-    shells: ReadonlyArray<Candidate>;
+    shells: ReadonlyArray<ComposerThreadCandidate>;
     environmentId: EnvironmentId;
     /** The machines the composer's environment links to, by name. */
     linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
     excludeThreadId: ThreadId | null;
     query: string;
-    allowEmptyQuery?: boolean;
-    describe?: (shell: Candidate) => string;
     /** Recency is measured against this time. */
     now: number;
+    /** This client's own opens, which rank like the palette's. */
+    threadOpens: ThreadOpenLedger;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ComposerThreadItem[] {
   const query = foldSearchQuery(input.query);
-  if (query.length === 0 && !input.allowEmptyQuery) return [];
+  if (query.length === 0) return [];
   // Closing an unused side chat deletes it, so only one with a message is offered.
   const isOwnSideChat = (shell: ComposerThreadCandidate) =>
     shell.lineage.sideChat === true &&
@@ -96,37 +97,30 @@ export function matchComposerThreadItems<Candidate extends ComposerThreadCandida
       shell.delegatedFrom == null &&
       (isListedThreadLineage(shell.lineage) || isOwnSideChat(shell)),
   );
-  const matches =
-    query.length === 0
-      ? candidates
-          .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-          .map((item) => ({ item }))
-      : rankSearchItems(candidates, (shell, options) =>
-          scoreThreadSearch(query, threadSearchSubject(shell, null), input.now, {
-            ...options,
-            picks: false,
-          }),
-        );
-  return matches.slice(0, COMPOSER_THREAD_RESULT_LIMIT).map(({ item: shell }) => {
-    const machine =
-      shell.environmentId === input.environmentId
-        ? undefined
-        : input.linkedEnvironments.get(shell.environmentId);
-    const description = input.describe?.(shell);
-    return {
-      id: `thread:${shell.environmentId}:${shell.id}`,
-      type: "thread",
-      thread: { environmentId: shell.environmentId, threadId: shell.id },
-      label: shell.title,
-      description: isOwnSideChat(shell)
-        ? resolve(msg("Side chat"))
-        : machine === undefined
-          ? (description ?? resolve(msg({ context: "noun, search result type" })`Thread`))
-          : description === undefined
-            ? resolve(msg`Thread on ${{ machine }}`)
-            : `${description} · ${machine}`,
-    };
-  });
+  return rankSearchItems(candidates, (shell, options) =>
+    scoreThreadSearch(query, input.threadOpens.subject(shell, null), input.now, {
+      ...options,
+      picks: false,
+    }),
+  )
+    .slice(0, COMPOSER_THREAD_RESULT_LIMIT)
+    .map(({ item: shell }) => {
+      const machine =
+        shell.environmentId === input.environmentId
+          ? undefined
+          : input.linkedEnvironments.get(shell.environmentId);
+      return {
+        id: `thread:${shell.environmentId}:${shell.id}`,
+        type: "thread",
+        thread: { environmentId: shell.environmentId, threadId: shell.id },
+        label: shell.title,
+        description: isOwnSideChat(shell)
+          ? resolve(msg("Side chat"))
+          : machine === undefined
+            ? resolve(msg({ context: "noun, search result type" })`Thread`)
+            : resolve(msg`Thread on ${{ machine }}`),
+      };
+    });
 }
 
 export interface ComposerEnvironmentCandidate {
@@ -157,7 +151,7 @@ export function matchComposerEnvironmentItems(
     environmentId: EnvironmentId;
     query: string;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ComposerEnvironmentItem[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];

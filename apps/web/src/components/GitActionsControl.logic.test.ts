@@ -1,9 +1,8 @@
-import { type VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import { assert, describe, it } from "vite-plus/test";
 import {
   buildMenuItems,
-  buildSyncMenuItems,
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
   resolveLiveThreadBranchUpdate,
@@ -103,17 +102,6 @@ describe("when: on default ref without open PR", () => {
 });
 
 describe("when: local changes are behind upstream", () => {
-  it("blocks pulling a diverged branch until it is rebased or merged", () => {
-    const diverged = status({ aheadCount: 1, behindCount: 1 });
-    const items = buildSyncMenuItems(diverged, false);
-    assert.isTrue(items.pull?.disabled);
-    assert.equal(
-      items.pull?.disabledReason,
-      "Branch has diverged from upstream. Rebase/merge first.",
-    );
-    assert.isFalse(buildSyncMenuItems(status({ behindCount: 1 }), false).pull?.disabled);
-  });
-
   it("keeps the commit action available without pushing, with or without an open PR", () => {
     const behind = status({ hasWorkingTreeChanges: true, behindCount: 2 });
     const commit = {
@@ -181,6 +169,29 @@ describe("when: ref has no upstream configured", () => {
       label: "Publish repository",
       disabled: false,
     });
+  });
+
+  it("avoids push and PR actions when tracking a local branch with no remote", () => {
+    const localTracking = status({ hasPrimaryRemote: false, hasUpstream: true, aheadCount: 1 });
+    assert.deepEqual(
+      buildMenuItems(localTracking, false, false).map((item) => item.id),
+      ["commit"],
+    );
+    assert.deepEqual(
+      resolveQuickAction({ ...localTracking, hasWorkingTreeChanges: true }, false, false, false),
+      { kind: "run_action", action: "commit", label: "Commit", disabled: false },
+    );
+    const publish = { kind: "open_publish", label: "Publish repository", disabled: false };
+    assert.deepEqual(resolveQuickAction(localTracking, false, false, false), publish);
+    assert.deepEqual(
+      resolveQuickAction(
+        { ...localTracking, aheadCount: 0, aheadOfDefaultCount: 1 },
+        false,
+        false,
+        false,
+      ),
+      publish,
+    );
   });
 });
 

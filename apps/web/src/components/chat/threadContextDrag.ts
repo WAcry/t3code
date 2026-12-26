@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
@@ -38,10 +38,8 @@ const DROP_OVER_ATTRIBUTE = "data-thread-context-over";
 export interface ThreadContextDragGhost {
   readonly x: number;
   readonly y: number;
+  readonly title: string;
   readonly count: number;
-  /** The sidebar row's width, so the lifted row keeps its size. */
-  readonly width?: number;
-  readonly title?: string;
 }
 
 let ghost: ThreadContextDragGhost | null = null;
@@ -106,7 +104,7 @@ export function hoverThreadContextDrop(
  */
 export function moveThreadContextDrag(
   point: { x: number; y: number },
-  label: { count: number; width?: number; title?: string },
+  label: { title: string; count: number },
 ): HTMLElement | null {
   setGhost({ x: point.x, y: point.y, ...label });
   return hoverThreadContextDrop(point);

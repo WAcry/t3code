@@ -8,15 +8,18 @@ import {
   type KeybindingCommand,
   type LayoutKeybindingCommand,
   type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import { useAtomValue } from "@effect/atom-react";
-import { evaluateWhenNode } from "@t3tools/shared/keybindingMatching";
 import { useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { configuredHostedAppUrl } from "../hostedPairing";
-import { m } from "../i18n/messages";
-import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+import { mSource as m } from "gt-react";
+import {
+  effectiveShortcutsForCommand,
+  resolveShortcutCommand,
+  threadJumpIndexFromCommand,
+} from "../keybindings";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { isEditableFocused } from "../lib/editableFocus";
 import { isKeybindingCaptureTarget } from "../lib/keybindingCapture";
@@ -24,7 +27,6 @@ import { isModalDialogOpen } from "../lib/modalDialog";
 import { openLayerMatches } from "../lib/openLayers";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
-import { isMacPlatform } from "../lib/utils";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { readThreadShell } from "../state/entities";
@@ -32,7 +34,11 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands } from "../shortcuts/dispatcher";
 import { renderWaitingChatNow } from "./chatRenderGate";
-import { isScrollingWorkspaceCommand, isScrollingWorkspacesEnabled } from "./layoutBehavior";
+import {
+  isScrollingWorkspaceCommand,
+  isScrollingWorkspacesEnabled,
+  useLayoutBehaviorStore,
+} from "./layoutBehavior";
 import { isLayoutDragActive } from "./layoutDrag";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { closeLayoutTabByUser, closeLayoutTabsByUser } from "./layoutActions";
@@ -514,41 +520,33 @@ export function useLayoutKeyboardCommands(): void {
  * forwarded chord replays here as a keydown on the window.
  */
 function useDesktopLayoutShortcutForwarding(keybindings: ResolvedKeybindingsConfig): void {
+  const scrolling = useLayoutBehaviorStore((state) => state.behavior.scrollingWorkspaces);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Update Electron browser-view key forwarding when configured bindings change.
   useEffect(() => {
     const preview = window.desktopBridge?.preview;
-    if (!preview?.setForwardedKeyChords) return;
-    const mac = isMacPlatform(navigator.platform);
-    // Only chords this platform binds: a forwarded chord never reaches the
-    // page, so one no rule claims here would just be eaten (AltGr letters,
-    // option+shift+arrow selection).
-    const platform = { isMac: mac, isDesktop: true, isWeb: false };
+    if (!preview?.setForwardedKeyChords || !preview.onForwardedKeyChord) return;
+    // Leave disabled commands and chords shadowed by custom bindings with the page.
+    const context = { previewFocus: true, isDesktop: true, isWeb: false };
     const commands: KeybindingCommand[] = [
-      ...LAYOUT_KEYBINDING_COMMANDS,
+      ...LAYOUT_KEYBINDING_COMMANDS.filter(
+        (command) => scrolling || !isScrollingWorkspaceCommand(command),
+      ),
       "tab.close",
       "tab.new",
       "rightPanel.toggle",
+      "rightPanel.toggleMaximized",
+      "rightPanel.close",
       "terminal.toggle",
       "thread.copyReference",
     ];
     const shortcuts = commands.flatMap((command) =>
-      keybindings.flatMap((binding) => {
-        if (binding.command !== command) return [];
-        if (binding.whenAst && !evaluateWhenNode(binding.whenAst, platform)) return [];
-        const { shortcut } = binding;
-        return [
-          {
-            key: shortcut.key,
-            metaKey: shortcut.metaKey || (shortcut.modKey && mac),
-            ctrlKey: shortcut.ctrlKey || (shortcut.modKey && !mac),
-            altKey: shortcut.altKey,
-            shiftKey: shortcut.shiftKey,
-          },
-        ];
-      }),
+      effectiveShortcutsForCommand(keybindings, command, { context }),
     );
-    void preview.setForwardedKeyChords(shortcuts.slice(0, 256)).catch(() => undefined);
-  }, [keybindings]);
+    void preview.setForwardedKeyChords(shortcuts).catch(() => undefined);
+    return () => {
+      void preview.setForwardedKeyChords?.([]).catch(() => undefined);
+    };
+  }, [keybindings, scrolling]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe to Electron browser-view forwarded keys for the mounted layout host.
   useEffect(() => {

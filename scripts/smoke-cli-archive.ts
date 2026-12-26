@@ -13,22 +13,21 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { FORK_CLI_RELEASES_PAGE_URL } from "@t3tools/shared/cliRelease";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-  HttpServer,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 export class CliArchiveSmokeError extends Schema.TaggedError<CliArchiveSmokeError>()(
   "CliArchiveSmokeError",
@@ -181,7 +180,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     const update = yield* runExecutable(executable, ["update"], contentDir);
     if (
       update.exitCode === 0 ||
-      !`${update.stdout}${update.stderr}`.includes(FORK_CLI_RELEASES_PAGE_URL)
+      !`${update.stdout}${update.stderr}`.includes("https://github.com/WAcry/t3code/releases")
     ) {
       return yield* new CliArchiveSmokeError({
         step: "checking that updates stay on the fork",
@@ -217,6 +216,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
           ...(receiver
             ? {
                 T3CODE_TELEMETRY_ENABLED: "true",
+                T3CODE_TELEMETRY_TIER: "full",
                 T3CODE_TELEMETRY_HOST: receiver.url,
                 T3CODE_TELEMETRY_FLUSH_BATCH_SIZE: "1",
                 T3CODE_OTEL_SDK_DISABLED: "false",

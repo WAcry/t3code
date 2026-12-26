@@ -31,6 +31,7 @@ jobs:
   resolve:
     name: Verify preview eligibility
     if: >-
+      github.repository_id != '1469130764' &&
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'
