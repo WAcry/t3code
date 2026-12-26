@@ -1,17 +1,15 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolveTerminalActivityStatus } from "@t3tools/client-runtime/state/terminal";
+import { type ContextMenuItem, type ContextMenuSource } from "@t3tools/contracts/ipc";
 import {
-  type ContextMenuItem,
-  type ContextMenuSource,
   type KeybindingCommand,
   type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { projectScriptCwd } from "@t3tools/shared/projectScripts";
-import { msg, useGT, useMessages } from "gt-react";
+import { getMessages, msg, useGT, useMessages } from "gt-react";
 import { create } from "zustand";
 import { useAtomValue } from "@effect/atom-react";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -56,7 +54,7 @@ import { previewBridge } from "../components/preview/previewBridge";
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
 
 import { ProjectFavicon } from "../components/ProjectFavicon";
-import { Button, ContentButton } from "../components/ui/button";
+import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { requestSideChatComposerFocus } from "../lib/workspaceFocus";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -72,7 +70,7 @@ import {
 import { contextMenuShortcutFields, shortcutLabelForCommand } from "../keybindings";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { readLocalApi } from "../localApi";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource, type M as MessageResolver } from "gt-react";
 import { isElectron } from "../env";
 import { textDirection } from "../textDirection";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -1362,6 +1360,7 @@ export function buildLayoutTabMenuItems(
   layout: LayoutState,
   tabId: string,
   keybindings: ResolvedKeybindingsConfig = [],
+  m: MessageResolver = mSource,
 ): ContextMenuItem<LayoutTabMenuId>[] {
   const keys = (command: KeybindingCommand) => contextMenuShortcutFields(keybindings, command);
   const location = findLayoutTab(layout, (tab) => tab.id === tabId);
@@ -1503,7 +1502,12 @@ export function runLayoutTabMenuAction(action: LayoutTabMenuId, tabId: string): 
         target: "thread link",
         unavailableMessage: msg("Clipboard API is unavailable while copying link."),
         failureMessage: msg("Failed to copy link to the clipboard."),
-      }).catch(() => toastManager.add({ type: "error", title: m(msg("Could not copy the link")) }));
+      }).catch(async () =>
+        toastManager.add({
+          type: "error",
+          title: (await getMessages())(msg("Could not copy the link")),
+        }),
+      );
       return;
     }
     case "layout:close-tab":
@@ -1525,12 +1529,12 @@ type SurfaceTabMenuId = "open-in-main-view" | "keep-open" | "rename" | "copy-pat
  * resolve while the preview manager's createTab is still in flight, and muting
  * then fails with a PreviewTabNotFoundError nothing surfaces to the user.
  */
-export function tabMuteMenuItem(
+function tabMuteMenuItem(
   input: {
     overlay: DesktopPreviewOverlay | null;
     canResolveRuntimeTabId: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { label: string; icon: string; disabled: boolean } {
   const muted = input.overlay?.audioMuted ?? false;
   return {
@@ -1540,7 +1544,7 @@ export function tabMuteMenuItem(
   };
 }
 
-export function copyLayoutFilePath(threadRef: ScopedThreadRef, relativePath: string): void {
+function copyLayoutFilePath(threadRef: ScopedThreadRef, relativePath: string): void {
   const thread = readThreadShell(threadRef);
   const draft = useComposerDraftStore.getState().getDraftThreadByRef(threadRef);
   const projectId =
@@ -1557,10 +1561,15 @@ export function copyLayoutFilePath(threadRef: ScopedThreadRef, relativePath: str
     : (home ?? worktreePath);
   void writeTextToClipboard(
     formatFilePathForClipboard(relativePath, resolvePathLinkTarget(relativePath, cwd ?? "")),
-  ).catch(() => toastManager.add({ type: "error", title: m(msg("Failed to copy path")) }));
+  ).catch(async () =>
+    toastManager.add({ type: "error", title: (await getMessages())(msg("Failed to copy path")) }),
+  );
 }
 
-function surfaceTabMenu(tab: LayoutTab | undefined): {
+function surfaceTabMenu(
+  tab: LayoutTab | undefined,
+  m: MessageResolver,
+): {
   items: ContextMenuItem<SurfaceTabMenuId>[];
   run: (action: Exclude<SurfaceTabMenuId, "rename">) => void;
 } {
@@ -1596,7 +1605,7 @@ function surfaceTabMenu(tab: LayoutTab | undefined): {
   if (surface?.kind === "preview") {
     items.push({
       id: "toggle-mute",
-      ...tabMuteMenuItem({ overlay, canResolveRuntimeTabId: true }),
+      ...tabMuteMenuItem({ overlay, canResolveRuntimeTabId: true }, m),
     });
   }
   return {
@@ -1631,9 +1640,10 @@ export async function showLayoutTabMenu(
   const api = readLocalApi();
   if (!api) return;
   const { layout } = useLayoutStore.getState();
-  const layoutItems = buildLayoutTabMenuItems(layout, tabId, keybindings);
+  const m = await getMessages();
+  const layoutItems = buildLayoutTabMenuItems(layout, tabId, keybindings, m);
   if (layoutItems.length === 0) return;
-  const own = surfaceTabMenu(findLayoutTab(layout, (tab) => tab.id === tabId)?.tab);
+  const own = surfaceTabMenu(findLayoutTab(layout, (tab) => tab.id === tabId)?.tab, m);
   const action = await api.contextMenu.show<SurfaceTabMenuId | LayoutTabMenuId>(
     [
       ...own.items,
@@ -1700,11 +1710,10 @@ export function LayoutTabCloseButton({ tabId, title }: { tabId: string; title: s
     <Tooltip>
       <TooltipTrigger
         render={
-          <ContentButton
-            variant="tab-close"
+          <button
             type="button"
             aria-label={gt`Close ${{ title }}`}
-            className="absolute start-1.25 top-1/2 -translate-y-1/2"
+            className="absolute start-1.25 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-foreground opacity-0 [-webkit-app-region:no-drag] group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
             data-tab-close=""
             onClick={() => closeLayoutTabOrSelectionByUser(tabId)}
           />
@@ -1728,7 +1737,7 @@ export function LayoutNewTabButton({ tabId }: { tabId: string | null }) {
       <TooltipTrigger
         render={
           <Button
-            variant="bare"
+            variant="ghost"
             size="icon-xs"
             data-pane-notch-add=""
             data-layout-new-tab=""
@@ -1817,6 +1826,7 @@ function ThreadLayoutPaneTab({
   parentLink: boolean;
 }) {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const m = useMessages();
   const canShareWithGuest = useAtomValue(canShareWithGuestAtom(threadRef.environmentId));
   const thread = useQuietThreadShell(threadRef);
   const project = useProject(
@@ -1828,7 +1838,7 @@ function ThreadLayoutPaneTab({
     onStartRename: () => renameLayoutTab(tab.id),
     canShareWithGuest,
     leadingItems: () =>
-      buildLayoutTabMenuItems(useLayoutStore.getState().layout, tab.id, keybindings),
+      buildLayoutTabMenuItems(useLayoutStore.getState().layout, tab.id, keybindings, m),
     onLeadingAction: (id) => {
       if (isLayoutTabMenuId(id)) runLayoutTabMenuAction(id, tab.id);
     },
@@ -1846,7 +1856,7 @@ function LayoutPaneTabButton({
   onOpenMenu: (position: { x: number; y: number }, source?: ContextMenuSource) => void;
 }) {
   const gt = useGT();
-  const { paneId } = useLayoutPane();
+  const { paneId, tabId } = useLayoutPane();
   const selected = useIsLayoutTabSelected(paneId, tab.id);
   const label = useLayoutTabLabel(tab);
   const focusTab = () => {
@@ -1878,10 +1888,11 @@ function LayoutPaneTabButton({
       <Tooltip>
         <TooltipTrigger
           render={
-            <ContentButton
-              variant="tab"
+            <button
+              className="inline-flex h-7 min-w-0 max-w-80 cursor-pointer items-center gap-1.75 rounded-control px-2.5 text-left text-control text-muted-foreground [-webkit-app-region:no-drag] hover:bg-accent hover:text-foreground group-hover/tab:bg-accent group-hover/tab:text-foreground focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
               type="button"
               data-layout-pane-tab={tab.id}
+              data-active-tab={tab.id === tabId || undefined}
               aria-label={
                 parentLink ? gt`Open parent thread: ${{ title: label.title }}` : undefined
               }
@@ -2066,8 +2077,8 @@ export function useLayoutTabLabel(tab: LayoutTab): {
       terminalRef || surface?.kind === "terminal"
         ? terminalRunning
           ? gt`Process running`
-          : terminal && resolveTerminalActivityStatus(terminal.state) === "failed"
-            ? gt`Last command failed`
+          : terminal?.state.status === "error"
+            ? gt`Terminal error`
             : gt({ context: "terminal status" })`Idle`
         : null;
     const browserLabel = gt`Browser`;
@@ -2128,7 +2139,7 @@ export function useLayoutTabLabel(tab: LayoutTab): {
 export function ghostTabTooltip(
   title: string,
   parentTitle: string | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return [
     title,

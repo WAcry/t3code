@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   readHostCredentialSettings,
   sourceControlClients,
@@ -48,7 +48,7 @@ export function SourceControlAppAccessNotice(props: {
     <div
       role="note"
       className={cn(
-        "flex items-center gap-2.5 bg-muted/40 px-4 py-2 text-meta text-muted-foreground",
+        "flex items-center gap-2.5 bg-muted/40 px-4 py-2 text-xs text-muted-foreground",
         props.className,
       )}
     >

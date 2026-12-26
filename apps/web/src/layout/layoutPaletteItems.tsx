@@ -1,4 +1,4 @@
-import type { LayoutKeybindingCommand } from "@t3tools/contracts";
+import type { LayoutKeybindingCommand } from "@t3tools/contracts/keybindings";
 import { msg, type Msg } from "gt-react";
 import {
   ArrowDownIcon,
@@ -30,7 +30,7 @@ import {
 } from "../components/CommandPalette.logic";
 import { SURFACE_LAUNCHER_ENTRIES } from "../components/SurfaceLauncher";
 import { Kbd } from "../components/ui/kbd";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource as m, type M as MessageResolver } from "gt-react";
 import {
   openLayoutBeside,
   openLayoutNewTab,

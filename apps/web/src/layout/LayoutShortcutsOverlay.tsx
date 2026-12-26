@@ -2,7 +2,7 @@ import type {
   KeybindingCommand,
   KeybindingShortcut,
   ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import { evaluateWhenNode, resolveEventKeys } from "@t3tools/shared/keybindingMatching";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
@@ -394,7 +394,7 @@ function LayoutHoldMenu() {
         role="dialog"
         aria-label={gt`Layout keys`}
         data-layout-hold-menu=""
-        className="flex max-h-[calc(100dvh-1rem)] w-170 max-w-full flex-col gap-4 overflow-y-auto rounded-pane p-5 surface-popover kbd-in-popover"
+        className="flex max-h-[calc(100dvh-1rem)] w-170 max-w-full flex-col gap-4 overflow-y-auto rounded-pane p-5 surface-popover"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-col gap-1">

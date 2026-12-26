@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { workflowsSearchFromUrl } from "../components/workflows/workflowsSearch.logic";
 import { layoutRoutePage, parseLayoutPageLocation } from "./pageNavigation";
 import { WORKSPACE_TAB_PAGE_KINDS } from "./pageRoutes";
 
@@ -17,6 +18,25 @@ describe("layoutRoutePage", () => {
     for (const kind of WORKSPACE_TAB_PAGE_KINDS) {
       const { pathname, href } = parseLayoutPageLocation({ kind });
       expect(layoutRoutePage({ pathname, href })).toEqual({ kind, href });
+    }
+  });
+
+  it("keeps a workflow's transcript tabs and definition scope while dropping legacy page pane flags", () => {
+    const tabs = [{ thread: "child", env: "remote" }, { thread: "sibling" }];
+    const pane = encodeURIComponent(JSON.stringify(tabs));
+    const workflow = parseLayoutPageLocation({
+      kind: "workflows",
+      href: `/workflows?pane=${pane}&tab=0&definitions=all&file=deploy.ts`,
+    });
+    expect(workflowsSearchFromUrl(workflow.search)).toMatchObject({
+      pane: tabs,
+      tab: 0,
+      definitions: "all",
+      file: "deploy.ts",
+    });
+    for (const kind of ["issues", "pull-requests"] as const) {
+      const location = parseLayoutPageLocation({ kind, href: `/${kind}?pane=1&q=review` });
+      expect(location.search).toEqual({ q: "review" });
     }
   });
 

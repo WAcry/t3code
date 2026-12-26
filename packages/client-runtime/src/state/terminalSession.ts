@@ -1,12 +1,11 @@
-import type {
-  EnvironmentId,
-  TerminalAttachStreamEvent,
-  TerminalMetadataStreamEvent,
-  TerminalSessionSnapshot,
-  TerminalSummary,
-  ThreadId,
-} from "@t3tools/contracts";
-import { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  type TerminalAttachStreamEvent,
+  type TerminalMetadataStreamEvent,
+  type TerminalSessionSnapshot,
+  type TerminalSummary,
+  DEFAULT_MAX_TERMINAL_BUFFER_BYTES,
+} from "@t3tools/contracts/terminal";
 import {
   appendOutput,
   clearOutput,
@@ -24,7 +23,7 @@ export {
   type TerminalOutputState,
   type TerminalOutputUpdate,
 } from "./terminalOutput.ts";
-export { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@t3tools/contracts";
+export { DEFAULT_MAX_TERMINAL_BUFFER_BYTES } from "@t3tools/contracts/terminal";
 
 /** The PTY grid every renderer of a shared terminal draws. */
 export interface TerminalGrid {
@@ -82,17 +81,6 @@ export function selectRunningSubprocessTerminalIds(
   return sessions
     .filter((session) => session.state.hasRunningSubprocess)
     .map((session) => session.target.terminalId);
-}
-
-/** What a terminal tab shows: a process running, the last command failed, or an idle shell. */
-export type TerminalActivityStatus = "running" | "failed" | "idle";
-
-export function resolveTerminalActivityStatus(
-  state: Pick<TerminalSessionState, "summary" | "hasRunningSubprocess">,
-): TerminalActivityStatus {
-  if (state.hasRunningSubprocess) return "running";
-  const exitCode = state.summary?.lastCommandExitCode;
-  return exitCode !== undefined && exitCode !== 0 ? "failed" : "idle";
 }
 
 export const EMPTY_TERMINAL_BUFFER_STATE = Object.freeze<TerminalBufferState>({

@@ -1,4 +1,4 @@
-import { m } from "../i18n/messages";
+import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useParams } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -9,12 +9,10 @@ import {
   projectSubdirectory,
 } from "@t3tools/client-runtime/operations/projects";
 import { resolvePastedPath } from "@t3tools/shared/path";
-import {
-  type EnvironmentId,
-  type ProjectIgnoredFile,
-  type ScopedProjectRef,
-  resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ProjectIgnoredFile } from "@t3tools/contracts/project";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import {
   type CloneProtocol,
   cloneUrlForProtocol,
@@ -23,7 +21,7 @@ import {
 } from "@t3tools/shared/cloneUrl";
 import { ArrowRightIcon } from "lucide-react";
 import { useId, useState } from "react";
-import { T, useGT, Var, plural, part } from "gt-react";
+import { useMessages, T, useGT, Var, plural, part } from "gt-react";
 import { create } from "zustand";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -62,6 +60,7 @@ import { Label } from "./ui/label";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
+import { textDirection } from "~/textDirection";
 
 interface AddProjectToMachineRequest {
   readonly projectRef: ScopedProjectRef;
@@ -101,6 +100,7 @@ export function AddProjectToMachineDialogHost() {
 }
 
 function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRequest }) {
+  const m = useMessages();
   const gt = useGT();
   const id = useId();
   const project = useProject(request.projectRef);
@@ -213,7 +213,8 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
       draft &&
       !draft.promotedTo &&
       draft.environmentId === request.projectRef.environmentId &&
-      draft.projectId === request.projectRef.projectId
+      draft.projectId === request.projectRef.projectId &&
+      pastedSecretReferenceFiles(drafts.getComposerDraft(draftId)?.prompt ?? "").length === 0
     ) {
       drafts.setDraftThreadContext(draftId, {
         projectRef: targetRef,
@@ -253,6 +254,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
           remoteUrl,
           destinationPath: destinationPath.trim(),
           files: [...selectedFiles.keys()],
+          base64:
+            capabilities?.base64FileTransfer === true &&
+            targetEnvironment?.serverConfig?.environment.capabilities.base64FileTransfer === true,
         },
         request.onReady ? { waitUntilReady: true } : undefined,
       );
@@ -301,18 +305,20 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
           <DialogPanel>
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
               <div className="flex min-w-0 flex-col gap-1">
-                <span className="flex min-w-0 items-center gap-1.5 text-label">
+                <span className="flex min-w-0 items-center gap-1.5 font-medium text-sm">
                   <EnvironmentMachineIcon
                     kind={resolveEnvironmentMachineKind(source?.serverConfig ?? null)}
                     className="size-3.5 shrink-0"
                   />
-                  <span className="truncate">{source?.label ?? gt`This machine`}</span>
+                  <span className="truncate" dir={source ? textDirection(source.label) : undefined}>
+                    {source?.label ?? gt`This machine`}
+                  </span>
                 </span>
-                <span className="flex min-w-0 font-mono text-muted-foreground text-meta">
+                <span className="flex min-w-0 font-mono text-muted-foreground text-xs">
                   <MiddleTruncate value={project?.workspaceRoot ?? ""} />
                 </span>
               </div>
-              <div className="flex w-28 flex-col items-center gap-0.5 text-muted-foreground text-meta">
+              <div className="flex w-28 flex-col items-center gap-0.5 text-muted-foreground text-xs">
                 {/* oxlint-disable-next-line t3code/no-untranslated-copy -- git command name */}
                 <span>git clone</span>
                 <span className="flex w-full items-center">
@@ -360,14 +366,19 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                     </SelectPopup>
                   </Select>
                 ) : (
-                  <span className="flex min-w-0 items-center gap-1.5 text-label">
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-sm">
                     {target ? (
                       <EnvironmentMachineIcon kind={target.machine} className="size-3.5 shrink-0" />
                     ) : null}
-                    <span className="truncate">{target?.label ?? gt`No machine available`}</span>
+                    <span
+                      className="truncate"
+                      dir={target ? textDirection(target.label) : undefined}
+                    >
+                      {target?.label ?? gt`No machine available`}
+                    </span>
                   </span>
                 )}
-                <span className="flex min-w-0 font-mono text-muted-foreground text-meta">
+                <span className="flex min-w-0 font-mono text-muted-foreground text-xs">
                   <MiddleTruncate value={destinationPath} />
                 </span>
               </div>
@@ -392,9 +403,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                   <Toggle value="https">HTTPS</Toggle>
                 </ToggleGroup>
               ) : null}
-              <span className="truncate font-mono text-muted-foreground text-meta">
-                {remoteUrl}
-              </span>
+              <span className="truncate font-mono text-muted-foreground text-xs">{remoteUrl}</span>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -405,6 +414,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
               </Label>
               <Input
                 id={`${id}-path`}
+                dir="ltr"
                 value={destinationPath}
                 onChange={(event) => {
                   setPathOverride(resolvePastedPath(destinationPath, event.target.value));
@@ -423,11 +433,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                   </Label>
                   {copyable.length > 0 ? (
                     <>
-                      <span className="flex flex-col items-end gap-0.5 text-muted-foreground text-meta">
-                        <span>
-                          {gt`${{ selected: selectedFiles.size }} of ${{ total: allIgnoredFiles.data?.files.length ?? 0 }}`}
-                        </span>
-                        {selectedBytes > 0 ? <span>{formatBytes(selectedBytes)}</span> : null}
+                      <span className="text-muted-foreground text-xs">
+                        {gt`${{ selected: selectedFiles.size }} of ${{ total: allIgnoredFiles.data?.files.length ?? 0 }}`}
+                        {selectedBytes > 0 ? ` · ${formatBytes(selectedBytes)}` : ""}
                       </span>
                       <Button type="button" variant="ghost" size="xs" onClick={toggleShownFiles}>
                         {allCopyableSelected
@@ -440,6 +448,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                 {canSearchFiles && (allIgnoredFiles.data?.truncated || fileQuery.length > 0) ? (
                   // Native search inputs clear on Escape even during IME composition.
                   <Input
+                    dir="ltr"
                     size="sm"
                     type="text"
                     role="searchbox"
@@ -464,9 +473,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                   />
                 ) : null}
                 {ignoredFiles.error ? (
-                  <p className="text-destructive-foreground text-meta">{ignoredFiles.error}</p>
+                  <p className="text-destructive-foreground text-xs">{ignoredFiles.error}</p>
                 ) : files.length === 0 ? (
-                  <p className="text-muted-foreground text-meta">
+                  <p className="text-muted-foreground text-xs">
                     {!ignoredFiles.isSuccess
                       ? gt`Finding ignored files…`
                       : searching
@@ -487,7 +496,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                   </div>
                 )}
                 {ignoredFiles.data?.truncated ? (
-                  <p className="text-muted-foreground text-meta">
+                  <p className="text-muted-foreground text-xs">
                     {canSearchFiles
                       ? gt`${plural(
                           { count: files.length },
@@ -505,7 +514,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                         )}`}
                   </p>
                 ) : null}
-                <p className="text-muted-foreground text-meta">
+                <p className="text-muted-foreground text-xs">
                   <T>
                     Files are copied after the clone finishes. Folders git ignores whole, like
                     node_modules, are left out.
@@ -514,10 +523,10 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
               </div>
             ) : null}
 
-            {error ? <p className="text-destructive-foreground text-body">{error}</p> : null}
+            {error ? <p className="text-destructive-foreground text-sm">{error}</p> : null}
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={close}>
+            <Button type="button" variant="outline" onClick={close}>
               <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={unavailable || submitting}>
@@ -560,14 +569,14 @@ function IgnoredFileRow({
   const gt = useGT();
   const tooLarge = file.byteLength > COPYABLE_FILE_MAX_BYTES;
   return (
-    <label className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-body not-last:border-b has-disabled:cursor-not-allowed has-disabled:opacity-64">
+    <label className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-sm not-last:border-b has-disabled:cursor-not-allowed has-disabled:opacity-64">
       <Checkbox
         checked={checked}
         disabled={tooLarge || disabled}
         onCheckedChange={onCheckedChange}
       />
-      <span className="min-w-0 flex-1 truncate font-mono text-meta">{file.path}</span>
-      <span className="shrink-0 text-muted-foreground text-meta tabular-nums">
+      <span className="min-w-0 flex-1 truncate font-mono text-xs">{file.path}</span>
+      <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
         {tooLarge ? gt`Over 1 MB` : formatBytes(file.byteLength)}
       </span>
     </label>

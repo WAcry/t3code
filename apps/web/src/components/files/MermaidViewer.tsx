@@ -16,7 +16,7 @@ export default function MermaidViewer(props: { readonly text: string }) {
     )
   )
     return (
-      <div role="alert" className="p-6 text-meta text-muted-foreground">
+      <div role="alert" className="p-6 text-xs text-muted-foreground">
         <T>
           This diagram contains resource URLs, markup, node metadata, or custom configuration. Show
           Mermaid source to inspect it safely.
@@ -24,7 +24,11 @@ export default function MermaidViewer(props: { readonly text: string }) {
       </div>
     );
   return (
-    <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto p-6 [&_*]:animate-none!">
+    <div
+      tabIndex={-1}
+      aria-keyshortcuts="Space Shift+Space"
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto p-6 outline-none [&_*]:animate-none!"
+    >
       <MermaidDiagram source={props.text} onExpand={setExpanded} />
       {expanded ? (
         <ExpandedImageDialog

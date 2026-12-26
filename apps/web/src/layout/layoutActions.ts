@@ -37,7 +37,7 @@ import { useLayoutStore } from "./layoutStore";
 import { isWorkspaceTabPageKind, WORKSPACE_PAGE_ROUTES } from "./pageRoutes";
 import { followLayoutCompanions, restoreThreadSidePaneFill } from "./openRules";
 import type { LauncherSurfaceKind } from "../components/SurfaceLauncher";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { threadlessSurfacesRef } from "../threadlessSurfaces";
 
 /** Remove a parked or discarded thread everywhere, without settling it again. */
@@ -357,7 +357,10 @@ export function closeLayoutTabsByUser(tabIds: readonly string[]): void {
     );
     const [firstTerminalLabel, ...restTerminalLabels] = terminalLabels;
     if (firstTerminalLabel !== undefined) {
-      void confirmTerminalClose([firstTerminalLabel, ...restTerminalLabels]).then((confirmed) => {
+      void confirmTerminalClose(
+        [firstTerminalLabel, ...restTerminalLabels],
+        globalThis.window,
+      ).then((confirmed) => {
         if (confirmed) finish();
       });
       return;
@@ -422,7 +425,7 @@ export function closeOtherLayoutTabsByUser(tabId: string): void {
     closeSiblings();
     return;
   }
-  void confirmTerminalClose([first, ...rest]).then((confirmed) => {
+  void confirmTerminalClose([first, ...rest], globalThis.window).then((confirmed) => {
     if (confirmed) closeSiblings();
   });
 }

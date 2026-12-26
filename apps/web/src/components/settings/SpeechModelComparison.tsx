@@ -1,9 +1,15 @@
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@t3tools/contracts";
+import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@t3tools/contracts/speech";
 import { T, useLocale, Var } from "gt-react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { Text } from "../ui/text";
-import { compareLanguageLabels, languageLabel } from "./SpeechLanguageSelect";
+import { compareLanguageLabels } from "./SpeechLanguageSelect";
+
+export function useSpeechModelSizeFormatter() {
+  const locale = useFormattingLocale();
+  return (bytes: number) =>
+    `${Math.round(bytes / 1024 / 1024).toLocaleString(locale, { useGrouping: false })} MB`;
+}
 
 const commonLanguages = [
   "en",
@@ -74,22 +80,22 @@ export function ModelBenchmarks({
           (code): code is string => code !== undefined,
         );
   return (
-    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-meta text-muted-foreground tabular-nums">
+    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
       {visible.map((code) => {
         const score = data?.accuracy[code];
         return (
           <span key={code}>
             {score ? (
               <T>
-                <Var>{languageLabel(code, locale)}</Var>:{" "}
-                <Text variant="meta" tone="strong" emphasis>
+                <Var>{speechLanguageLabel(code, locale)}</Var>:{" "}
+                <strong className="font-medium text-foreground">
                   <Var>{score.grade}</Var>
-                </Text>{" "}
+                </strong>{" "}
                 (<Var>{decimal.format(score.errorPercent)}</Var>% error)
               </T>
             ) : (
               <T>
-                <Var>{languageLabel(code, locale)}</Var>: not benchmarked
+                <Var>{speechLanguageLabel(code, locale)}</Var>: not benchmarked
               </T>
             )}
           </span>
@@ -104,9 +110,9 @@ export function ModelBenchmarks({
           ) : (
             <T>
               Speed:{" "}
-              <Text variant="meta" tone="strong" emphasis>
+              <strong className="font-medium text-foreground">
                 <Var>{decimal.format(seconds)}</Var> s
-              </Text>{" "}
+              </strong>{" "}
               / 30 s
             </T>
           )}

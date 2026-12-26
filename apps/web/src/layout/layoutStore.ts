@@ -1,6 +1,7 @@
 /** Layout state belongs to the device, across environments. Surface stores retain resource state;
  * surfaceSync keeps their tabs in step. */
-import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
@@ -230,7 +231,7 @@ const layoutPersistStorage: PersistStorage<LayoutPersistedState> = {
     layoutDeferredStorage.removeItem(name);
   },
 };
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("pagehide", () => layoutDeferredStorage.flush());
 }
 // Read before the store saves anything, so a first run still reads as one.

@@ -1,31 +1,51 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { DeviceScreenSize } from "@t3tools/client-runtime/device/stream";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { PreviewStreamViewport } from "@t3tools/client-runtime/preview/server-browser-stream";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { FILL_PREVIEW_VIEWPORT } from "@t3tools/contracts/preview";
+import * as Atom from "effect/reactivity/Atom";
 import { create } from "zustand";
 
+import { useBrowserSurfaceStore } from "~/browser/browserSurfaceStore";
 import { rendersServerTabNatively } from "~/browser/previewRuntime";
+import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
+import { useBrowserLayoutZoomFactor } from "~/browser/useBrowserLayoutZoomFactor";
 import {
-  type PreviewMiniPlayerSize,
   type PreviewMiniPlayerSource,
   type PreviewMiniPlayerState,
+  browserMiniPlayerSource,
   previewMiniPlayerSourceKey,
+  previewMiniPlayerSourceThreadRef,
 } from "~/previewMiniPlayerStore";
 import { useThreadPreviewState } from "~/previewStateStore";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import type { ChatCanvasPreview } from "../chat/chatCanvasLayout";
 import { deviceScreenKey, deviceStreamScreenAtom } from "../device/deviceStreamScreen";
-import { resolveDeviceMiniPlayerSourceSize } from "./previewMiniPlayerLayout";
+import {
+  type PreviewMiniPlayerSourceSize,
+  resolveDeviceMiniPlayerSourceSize,
+  resolvePreviewMiniPlayerSourceSize,
+} from "./previewMiniPlayerLayout";
 
-// Browser streams fit inside the design's 320 x 200 frame; device frames keep their screen ratio.
-const BROWSER_MINI_PLAYER_FRAME_SIZE = { width: 320, height: 200 } as const;
+// What the stream reports about its source. It lives outside the player so the
+// chat canvas lays out the frame from the same source size the player uses. One
+// slot is enough, since only the shown thread renders a player, and it keeps the
+// store from collecting an entry for every tab a session ever streamed.
+export const useStreamedSourceSize = create<{
+  readonly key: string;
+  readonly viewport: PreviewStreamViewport;
+} | null>(() => null);
+
+// The control bar's last measured height. Kept across players and threads, since it rarely differs:
+// a player that opens again starts at the right size, and an unchanged report renders nothing.
+export const useControlBarHeight = create<number>(() => 0);
 
 // The source size a resize in progress lays the frame out from, so a source that changes shape
-// under a held handle cannot resize the player by itself. Same single slot as above.
+// under a held handle cannot resize the player by itself. Same single slot as the streamed size.
 export const useHeldSourceSize = create<{
   readonly key: string;
-  readonly source: PreviewMiniPlayerSize;
+  readonly source: PreviewMiniPlayerSourceSize;
 } | null>(() => null);
 
 const NO_DEVICE_SCREEN_ATOM = Atom.make<DeviceScreenSize | null>(null).pipe(
@@ -50,13 +70,38 @@ export function useBrowserMiniPlayerSource(
 ) {
   const previewState = useThreadPreviewState(threadRef);
   const snapshot = tabId === null ? null : (previewState.sessions[tabId] ?? null);
+  const runtimeTabId =
+    threadRef && tabId !== null
+      ? previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId)
+      : null;
   const desktopOverlay = tabId === null ? null : (previewState.desktopByTabId[tabId] ?? null);
+  const layoutZoomFactor = useBrowserLayoutZoomFactor(desktopOverlay?.zoomFactor ?? 1);
+  const fittedSourceContent = useBrowserSurfaceStore((state) =>
+    runtimeTabId === null ? null : (state.byTabId[runtimeTabId]?.fittedSourceContent ?? null),
+  );
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
   const serverTab =
     threadRef !== null &&
     snapshot?.runtime === "server" &&
     !rendersServerTabNatively(threadRef.environmentId, primaryEnvironmentId, snapshot);
-  const sourceSize = BROWSER_MINI_PLAYER_FRAME_SIZE;
+  const streamViewport = useStreamedSourceSize((state) =>
+    threadRef &&
+    tabId !== null &&
+    state?.key ===
+      streamedSourceKey(threadRef, previewMiniPlayerSourceKey(browserMiniPlayerSource(tabId)))
+      ? state.viewport
+      : null,
+  );
+  const barHeight = useControlBarHeight((height) => (serverTab ? height : 0));
+  const pageSize =
+    serverTab && streamViewport
+      ? streamViewport
+      : resolvePreviewMiniPlayerSourceSize(
+          snapshot?.viewport ?? FILL_PREVIEW_VIEWPORT,
+          fittedSourceContent,
+          layoutZoomFactor,
+        );
+  const sourceSize: PreviewMiniPlayerSourceSize = { ...pageSize, barHeight };
   return { serverEpoch: previewState.serverEpoch, snapshot, desktopOverlay, serverTab, sourceSize };
 }
 
@@ -67,7 +112,9 @@ export function useThreadPreviewCanvasSource(
 ): ChatCanvasPreview | null {
   const source = miniPlayer?.source ?? null;
   const browser = useBrowserMiniPlayerSource(
-    threadRef,
+    threadRef && source?.kind === "browser"
+      ? previewMiniPlayerSourceThreadRef(threadRef, source)
+      : null,
     source?.kind === "browser" ? source.tabId : null,
   );
   const sourceKey = source ? previewMiniPlayerSourceKey(source) : null;

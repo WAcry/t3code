@@ -1,20 +1,17 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as previewRuntime from "./browser/previewRuntime";
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";
-import { createLayoutState, selectFocusedTab, findLayoutTab } from "./layout/layoutModel";
-import { useLayoutStore } from "./layout/layoutStore";
 import { __setClientSettingsForTests } from "./hooks/useSettings";
 import { readThreadPreviewState, resetPreviewStateForTests } from "./previewStateStore";
 import { planNextReopen, type ReopenOwnerState, reopenClosedView } from "./reopenClosedView";
 import {
   selectThreadRightPanelState,
+  showPanelOnPage,
   type ThreadRightPanelState,
   useRightPanelStore,
 } from "./rightPanelStore";
@@ -44,51 +41,6 @@ beforeEach(() => {
 });
 
 describe("reopenClosedView", () => {
-  it("restores a chat at its saved pane position without reopening it twice", async () => {
-    const original = useLayoutStore.getState().layout;
-    using _restore = { [Symbol.dispose]: () => useLayoutStore.setState({ layout: original }) };
-    useLayoutStore.setState({ layout: createLayoutState() });
-    const store = useLayoutStore.getState();
-    store.openTab({ kind: "chat", target: { kind: "server", threadRef } });
-    const tab = selectFocusedTab(useLayoutStore.getState().layout)!;
-    const location = findLayoutTab(
-      useLayoutStore.getState().layout,
-      (candidate) => candidate.id === tab.id,
-    )!;
-    store.openTab(
-      { kind: "launcher", id: "reopen-launcher", context: null },
-      { placement: "active-pane" },
-    );
-    store.closeTab(tab.id);
-    const entry = {
-      kind: "chat",
-      id: "closed-chat",
-      threadRef,
-      paneId: location.pane.id,
-      index: 0,
-    } as const;
-    const owner: ReopenOwnerState = {
-      environmentKnown: true,
-      catalogReady: true,
-      ownerExists: true,
-      sideChatExists: true,
-      shellLive: true,
-      panel: { isOpen: false, activeSurfaceId: null, surfaces: [] },
-    };
-    expect(planNextReopen([entry], () => owner).restore).toBe(entry);
-    const openPreview = vi.fn();
-    expect(await reopenClosedView(entry, { openPreview, workspaceAvailable: false })).toBe(true);
-    const restored = findLayoutTab(
-      useLayoutStore.getState().layout,
-      (candidate) => candidate.content.kind === "chat",
-    )!;
-    expect(restored.pane.id).toBe(location.pane.id);
-    expect(restored.tabIndex).toBe(0);
-    expect(selectFocusedTab(useLayoutStore.getState().layout)?.id).toBe(restored.tab.id);
-    expect(planNextReopen([entry], () => owner)).toEqual({ drop: [entry], restore: null });
-    expect(openPreview).not.toHaveBeenCalled();
-  });
-
   it.each([{ relativePath: "src/app.ts", line: 18, folderTrail: undefined }])(
     "restores the captured file or folder tab at '$relativePath'",
     async ({ relativePath, line, folderTrail }) => {
@@ -138,6 +90,24 @@ describe("reopenClosedView", () => {
       expect(openPreview).not.toHaveBeenCalled();
     },
   );
+
+  it("leaves going to the reopened view's thread to its caller, also from a workflow run", async () => {
+    let shown = 0;
+    using _page = {
+      [Symbol.dispose]: showPanelOnPage(threadRef, () => (shown += 1)),
+    };
+    const reopen = (view: Parameters<typeof reopenClosedView>[0]) =>
+      reopenClosedView(view, {
+        openPreview: vi.fn(async () => AsyncResult.success({ ...snapshot, tabId: "new-tab" })),
+        workspaceAvailable: true,
+      });
+    await reopen({ kind: "panel-tab", threadRef, surface: { id: "diff", kind: "diff" } });
+    await reopen({ kind: "browser", threadRef, snapshot });
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef).surfaces,
+    ).toHaveLength(2);
+    expect(shown).toBe(0);
+  });
 
   it("recreates a server browser tab with its saved URL, viewport, profile, zoom and appearance, then selects its new ID", async () => {
     using _runtime = vi.spyOn(previewRuntime, "previewRuntimeFor").mockReturnValue("server");

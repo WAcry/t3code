@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { wordsHast } from "~/markdown/wordsHast";
 import {
-  pullRequestAttachments,
   pullRequestCommentPreview,
   pullRequestFootnoteExtensions,
   pullRequestMarkdownExtensions,
@@ -123,6 +122,24 @@ describe("splitPullRequestBody", () => {
     const cellOnly = [...table, ...video, "[^a]: First"].join("\n");
     expect(renderFootnotes(splitPullRequestBody(cellOnly).at(-1)!).text).toContain("First");
 
+    // A body made solely of one HTML media table still stubs and numbers footnotes in its cells.
+    const tableOnly = [
+      ...table,
+      "https://example.com/after.mp4\n\nAfter[^b]\n\n[^a]: First\n\n[^b]: Second",
+      "",
+      "</td></tr>",
+      "</table>",
+    ].join("\n");
+    const tableOnlySegments = splitPullRequestBody(tableOnly);
+    const tableOnlyRow = tableOnlySegments[0]?.kind === "table" ? tableOnlySegments[0].rows[0] : [];
+    expect(renderFootnotes(tableOnlyRow![0]!.segments[0]!).anchors).toEqual([
+      ["user-content-user-content-fnref-1", "#user-content-fn-1"],
+    ]);
+    expect(renderFootnotes(tableOnlyRow![1]!.segments[1]!).anchors).toEqual([
+      ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+    ]);
+    expect(renderFootnotes(tableOnlySegments.at(-1)!).text).toMatch(/First.*Second/su);
+
     // GitHub reads a cell with no blank lines as raw HTML, so it cites nothing.
     const raw = ["<table>", "<tr><td>Before[^a]</td><td>", "", ...video, "Then[^a] and[^b]."];
     const rawCell = splitPullRequestBody(
@@ -134,6 +151,31 @@ describe("splitPullRequestBody", () => {
     expect(renderFootnotes(rawCell[1]!).anchors).toEqual([
       ["user-content-user-content-fnref-1", "#user-content-fn-1"],
       ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+    ]);
+  });
+
+  it("keeps a media table cell in Markdown after lifted media", () => {
+    const cell = (open: string) =>
+      [
+        `<table>\n<tr><td>${open}https://example.com/demo.mp4\nAfter[^a]\n\n</td></tr>\n</table>`,
+        "Then[^b].",
+        "[^a]: First",
+        "[^b]: Second",
+      ].join("\n\n");
+    const segments = splitPullRequestBody(cell("\n\n"));
+    const after = segments[0]?.kind === "table" ? segments[0].rows[0]![0]!.segments[1]! : null;
+    expect(renderFootnotes(after!).anchors).toEqual([
+      ["user-content-user-content-fnref-1", "#user-content-fn-1"],
+    ]);
+    expect(renderFootnotes(segments[1]!).anchors).toEqual([
+      ["user-content-user-content-fnref-2", "#user-content-fn-2"],
+    ]);
+    expect(renderFootnotes(segments[2]!).text).toMatch(/First.*Second/su);
+
+    // Without a blank line the cell stays raw HTML across the video.
+    const raw = splitPullRequestBody(cell("\n"));
+    expect(renderFootnotes(raw[1]!).anchors).toEqual([
+      ["user-content-user-content-fnref-1", "#user-content-fn-1"],
     ]);
   });
 });
@@ -151,49 +193,24 @@ describe("pullRequestMarkdownExtensions", () => {
 describe("pullRequestCommentPreview", () => {
   it.each([
     ["<!-- hidden -->\n> [!WARNING]\n**Guard** [this](https://example.com).", "Guard this."],
+    ["> [!WARNING]\\\n> **Guard** [this](https://example.com).", "Guard this."],
     [
       '<a href="https://example.com"><img src="badge.svg" /></a>\n<strong>Tasks keep the wrong computer</strong>',
       "Tasks keep the wrong computer",
     ],
+    [
+      ":bulb: *Suggestion:* keep `:bulb:` and :custom_team_icon:",
+      "💡 Suggestion: keep :bulb: and :custom_team_icon:",
+      "gitlab",
+    ],
     ["Guard the null case[^1].\n\n[^1]: Seen in production logs.", "Guard the null case."],
     ['Linux<img src="linux.svg">Windows', "Linux Windows"],
     ['Fixed.<img alt="Screenshot" src="a.png">Done', "Fixed. Screenshot Done"],
+    ["Cache holds 10<sup>6</sup> entries, not 106.", "Cache holds 10⁶ entries, not 106."],
+    ["Timeout is 10<sup>-3</sup> s; store H<sub>2</sub>O.", "Timeout is 10⁻³ s; store H₂O."],
+    ["See note<sup>[2](#n2)</sup> and Q<sup>th</sup>.", "See note2 and Qth."],
+    ["- [x] Ran the tests\n- [ ] Update the docs", "[x] Ran the tests [ ] Update the docs"],
   ])("extracts readable text from %s", (body, expected, provider = "github") => {
     expect(pullRequestCommentPreview(body, provider)).toBe(expected);
-  });
-});
-
-describe("pullRequestAttachments", () => {
-  it("collects body media and image references once while leaving code alone", () => {
-    expect(
-      pullRequestAttachments(
-        [
-          "![Before](https://example.com/before.png)",
-          "![Again](https://example.com/before.png)",
-          "![After][result]",
-          "",
-          "[result]: https://example.com/after.png",
-          "",
-          "https://example.com/demo.mp4",
-          "",
-          "```md",
-          "![Code](https://example.com/code.png)",
-          "```",
-          "    ![Indented](https://example.com/indented.png)",
-          "![Unsafe](javascript:alert)",
-          '<img src="https://example.com/screenshot.png" alt="Screenshot" />',
-        ].join("\n"),
-      ),
-    ).toEqual([
-      { url: "https://example.com/before.png", media: "image", caption: "Image 1" },
-      { url: "https://example.com/after.png", media: "image", caption: "Image 2" },
-      { url: "https://example.com/demo.mp4", media: "video", caption: "Video 3" },
-      { url: "https://example.com/screenshot.png", media: "image", caption: "Image 4" },
-    ]);
-    expect(
-      pullRequestAttachments(
-        'Fixes the sync! See [the log](https://example.com/log.png).\n\n<IMG SRC="https://example.com/raw.png">',
-      ),
-    ).toEqual([{ url: "https://example.com/raw.png", media: "image", caption: "Image 1" }]);
   });
 });

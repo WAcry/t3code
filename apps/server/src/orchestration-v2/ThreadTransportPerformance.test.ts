@@ -1,18 +1,16 @@
+import { EventId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  EventId,
   OrchestrationV2RpcSchemas,
-  ThreadId,
-  TurnItemId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import type * as RpcMessage from "effect/rpc/RpcMessage";
 import { describe, expect, it } from "vite-plus/test";
 
-import { projectDomainEventForWire } from "@t3tools/shared/wireProjection";
+import { projectDomainEventForWire } from "./WireProjection.ts";
 
 const OUTPUT_BYTES_PER_ROW = 8_192;
 const NOW = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");

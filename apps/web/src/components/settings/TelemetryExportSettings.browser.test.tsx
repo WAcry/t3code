@@ -1,17 +1,13 @@
 import { render } from "../../../test/render";
-import { DEFAULT_SERVER_SETTINGS, type ServerObservability } from "@t3tools/contracts";
+import type { ServerObservability } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { setLocale } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 const { state, updateSettings, checkOtlpEndpoint, checkOtlpEndpointCommand } = vi.hoisted(() => ({
   state: {
-    scopeKind: "environment" as "environment" | "all",
-    connectedCount: 1,
-    observability: {
-      otlpTracesUrl: "",
-      otlpMetricsUrl: "",
-      otlpLogsUrl: "",
-    } as typeof DEFAULT_SERVER_SETTINGS.observability,
+    observability: {} as typeof DEFAULT_SERVER_SETTINGS.observability,
     serverConfig: { environment: { capabilities: {} } } as {
       environment: { capabilities: { otlpEndpointCheck?: boolean } };
       observability?: ServerObservability;
@@ -49,34 +45,16 @@ vi.mock(import("../../state/server"), async (original) => {
     } as unknown as typeof actual.serverEnvironment,
   };
 });
-vi.mock(import("../../state/environments"), async (original) => ({
-  ...(await original()),
-  useEnvironments: (() => ({ environments: [] })) as never,
-}));
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
-  useSettingsScope: (() => {
-    const primary = {
+  useSettingsScope: (() => ({
+    scope: { kind: "environment" },
+    environment: {
       environmentId: "env",
       label: "MAC1",
       serverConfig: state.serverConfig,
-    };
-    const connectedEnvironments =
-      state.connectedCount > 1
-        ? [primary, { environmentId: "env-2", label: "MAC2", serverConfig: state.serverConfig }]
-        : state.connectedCount === 1
-          ? [primary]
-          : [];
-    return {
-      scope: { kind: state.scopeKind },
-      environment: connectedEnvironments[0] ?? null,
-      connectedEnvironments,
-      environments: connectedEnvironments,
-      groups: [],
-      search: {},
-      selectScope: vi.fn(),
-    };
-  }) as never,
+    },
+  })) as never,
 }));
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
@@ -86,45 +64,29 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
 import { StatBlock } from "./DiagnosticsSettings";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
 
-function setup(scopeKind: "environment" | "all", connectedCount: number) {
-  state.serverConfig = { environment: { capabilities: {} } };
-  state.scopeKind = scopeKind;
-  state.connectedCount = connectedCount;
-}
+it("hides the export form when the host disables OTLP", async () => {
+  state.serverConfig.environment.capabilities.otlpEndpointCheck = false;
+  state.observability = {
+    ...DEFAULT_SERVER_SETTINGS.observability,
+    otlpTracesUrl: "https://collector.example.test",
+  };
+  await using _screen = await render(<TelemetryExportSettings />, { locale: "en" });
+  await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+  expect(page.getByRole("textbox").elements()).toHaveLength(0);
+  expect(checkOtlpEndpoint).not.toHaveBeenCalled();
+  expect(updateSettings).not.toHaveBeenCalled();
+});
 
 it("names diagnostics stat details buttons in the selected language", async () => {
-  setup("environment", 1);
   await using _screen = await render(
     <StatBlock label="Arbeitsspeicher" value="1 GB" tooltip="Gesamter Arbeitsspeicher" />,
     { locale: "de" },
   );
 
-  await expect
-    .element(page.getByRole("button", { name: /Arbeitsspeicher/ }))
-    .toHaveAccessibleName("Details zu Arbeitsspeicher");
-});
-
-it("auto-resolves OpenTelemetry export when only one environment is connected", async () => {
-  setup("all", 1);
-  await using screen = await render(<TelemetryExportSettings />);
-
-  await expect.element(screen.getByLabelText("Traces endpoint")).toBeVisible();
-});
-
-it("prompts to choose an environment when multiple environments are connected", async () => {
-  setup("all", 2);
-  await using screen = await render(<TelemetryExportSettings />);
-
-  await expect
-    .element(screen.getByText("Choose one environment to configure its telemetry exports."))
-    .toBeVisible();
-});
-
-it("shows exports as off when the server disables the capability", async () => {
-  setup("all", 1);
-  state.serverConfig = { environment: { capabilities: { otlpEndpointCheck: false } } };
-  await using screen = await render(<TelemetryExportSettings />);
-  await expect.element(screen.getByText("Off")).toBeVisible();
-  await expect.element(screen.getByLabelText("Traces endpoint")).not.toBeInTheDocument();
-  expect(checkOtlpEndpoint).not.toHaveBeenCalled();
+  const details = page.getByRole("button", { name: /Arbeitsspeicher/ });
+  await expect.element(details).toHaveAccessibleName("Details zu Arbeitsspeicher");
+  const button = details.element();
+  await setLocale("en");
+  await expect.element(details).toHaveAccessibleName("Arbeitsspeicher details");
+  expect(details.element()).toBe(button);
 });

@@ -2,8 +2,12 @@ import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
 } from "@t3tools/shared/relayAuth";
+import type { TelemetryTier } from "@t3tools/contracts/settings";
+import { makeConsent } from "@t3tools/shared/relayTracing";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Schema from "effect/Schema";
+
+import { isHostedStaticApp } from "../hostedPairing";
 
 export class CloudPublicConfigMissingError extends Schema.TaggedError<CloudPublicConfigMissingError>()(
   "CloudPublicConfigMissingError",
@@ -73,8 +77,40 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
 
 export const WEB_TELEMETRY_ENABLED = false;
 
-export function relayTelemetryEnabled(): boolean {
-  return WEB_TELEMETRY_ENABLED;
+let desktopRelayTelemetry: boolean | null = null;
+let serverRelayTelemetry: boolean | null = null;
+
+// A remote host or a saved Full setting cannot opt this client in.
+let clientTelemetryTier: TelemetryTier | null = "off";
+
+/** Relay traces need this device's choice and the permission of its server or desktop shell. */
+export const relayTracingConsent = makeConsent(
+  () =>
+    clientTelemetryTier !== null &&
+    clientTelemetryTier !== "off" &&
+    relayTelemetryEnabled() === true,
+);
+
+export function setServerRelayTelemetry(allowed: boolean | null): void {
+  serverRelayTelemetry = allowed;
+  relayTracingConsent.update();
+}
+
+export function setClientTelemetryTier(tier: TelemetryTier | null): void {
+  clientTelemetryTier = WEB_TELEMETRY_ENABLED ? tier : "off";
+  relayTracingConsent.update();
+}
+
+export const getClientTelemetryTier = () => clientTelemetryTier;
+
+export function relayTelemetryEnabled(): boolean | null {
+  if (!WEB_TELEMETRY_ENABLED) return false;
+  if (typeof window === "undefined") return true;
+  if (window.desktopBridge) {
+    desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();
+    return desktopRelayTelemetry;
+  }
+  return serverRelayTelemetry ?? (isHostedStaticApp() ? true : null);
 }
 
 export function resolveRelayTracingConfig() {

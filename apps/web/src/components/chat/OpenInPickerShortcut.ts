@@ -1,15 +1,12 @@
-import {
-  buildRemoteOpenUrl,
-  type EditorId,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
-import { msg } from "gt-react";
-import { usePaneCommands } from "../../layout/paneCommands";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts/editor";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { useMessages, msg } from "gt-react";
 
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
-import { m } from "../../i18n/messages";
+import { usePaneCommands } from "../../layout/paneCommands";
+
 import { announce } from "../../lib/announce";
 import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from "../../remoteOpen";
 import { registerCommands } from "../../shortcuts/dispatcher";
@@ -24,20 +21,22 @@ export const OPEN_FAVORITE_EDITOR_ATTRIBUTE = "data-open-favorite-editor";
  * exactly what the button on screen would. A missing or disabled button leaves the chord to the
  * bubble-phase fallback below. Capture phase, so a focused terminal does not swallow the chord.
  */
-export function registerOpenFavoriteEditorCommand(): () => void {
+export function registerOpenFavoriteEditorCommand(view: Window = window): () => void {
   return registerCommands(
     {
       "editor.openFavorite": (event) => {
         if (event.repeat) return false;
-        const button = [
-          ...document.querySelectorAll<HTMLButtonElement>(`[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`),
-        ].at(-1);
+        const focused = view.document.querySelector('[data-layout-pane-focused="true"]');
+        const buttons = (focused ?? view.document).querySelectorAll<HTMLButtonElement>(
+          `[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`,
+        );
+        const button = buttons[buttons.length - 1];
         if (button === undefined || button.disabled) return false;
         event.preventDefault();
         button.click();
       },
     },
-    { capture: true },
+    { view, capture: true },
   );
 }
 
@@ -54,6 +53,7 @@ export function useOpenFavoriteEditorShortcut({
   availableEditors: ReadonlyArray<EditorId>;
   openInCwd: string | null;
 }) {
+  const m = useMessages();
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
   const remoteCapableEditors = useRemoteCapableEditors();
@@ -66,7 +66,7 @@ export function useOpenFavoriteEditorShortcut({
       "editor.openFavorite": (event) => {
         if (event.repeat || !openInCwd || !preferredEditor) return false;
         event.preventDefault();
-        const label = editorLabelForPlatform(preferredEditor, navigator.platform);
+        const label = editorLabelForPlatform(preferredEditor, navigator.platform, m);
         if (remote.mode === "remote-links") {
           const url = buildRemoteOpenUrl({
             editor: preferredEditor,

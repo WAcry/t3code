@@ -3,7 +3,9 @@
  * Measure targets from current DOM geometry on each move.
  */
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ContextMenuItem, RunId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { msg } from "gt-react";
 
@@ -34,7 +36,7 @@ import { registerCommands } from "../shortcuts/dispatcher";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { notePaneDrop } from "../motion/paneDrop";
-import { m, type MessageResolver } from "../i18n/messages";
+import { mSource as m, type M as MessageResolver } from "gt-react";
 import {
   rightPanelHostRef,
   selectThreadRightPanelState,
@@ -623,10 +625,15 @@ function canOpenThreadToTheSide(threadRef: ScopedThreadRef): boolean {
 export function withOpenThreadToTheSideItem<T extends string>(
   threadRef: ScopedThreadRef,
   items: readonly ContextMenuItem<T>[],
+  resolve: MessageResolver = m,
 ): ContextMenuItem<T | typeof OPEN_THREAD_TO_THE_SIDE_MENU_ID>[] {
   if (!canOpenThreadToTheSide(threadRef)) return [...items];
   return [
-    { id: OPEN_THREAD_TO_THE_SIDE_MENU_ID, label: m(msg("Open to the side")), icon: "panel-right" },
+    {
+      id: OPEN_THREAD_TO_THE_SIDE_MENU_ID,
+      label: resolve(msg("Open to the side")),
+      icon: "panel-right",
+    },
     ...items.map((item, index) => (index === 0 ? { ...item, separatorBefore: true } : item)),
   ];
 }

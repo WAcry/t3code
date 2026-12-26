@@ -2,7 +2,7 @@
  * Keep drag previews local and commit once on release.
  * Reuse live-layout drop targets and snapping so the template follows the same rules.
  */
-import type { LayoutPaneKind, LayoutTemplate, LayoutWhenNoRoom } from "@t3tools/contracts";
+import type { LayoutPaneKind, LayoutTemplate, LayoutWhenNoRoom } from "@t3tools/contracts/settings";
 import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
@@ -28,7 +28,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { snapToPreset } from "../../layout/ColumnResizeHandle";
 import { resolveLayoutDropTarget, type LayoutDropTarget } from "../../layout/layoutDrag";
 import {
@@ -58,9 +58,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { ContentButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { Text } from "../ui/text";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SettingsGroup } from "./SettingsGroup";
 
@@ -223,7 +222,7 @@ function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-function dropLabel(target: LayoutDropTarget, resolve: MessageResolver = m): string {
+function dropLabel(target: LayoutDropTarget, resolve: MessageResolver): string {
   if (target.kind === "extend") {
     return target.edge === "bottom"
       ? resolve(msg({ context: "where a dragged pane lands" })`Full width`)
@@ -536,15 +535,17 @@ export function LayoutEditor({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Text variant="meta" tone="dim" render={<h3 />}>
+        <h3 className="text-xs text-muted-foreground">
           <T>Drag in</T>
-        </Text>
+        </h3>
         {PANE_KINDS.map(({ kind, label, icon: Icon }) => (
           <Tooltip key={kind}>
             <TooltipTrigger
               render={
-                <ContentButton
-                  variant="drag-chip"
+                <Button
+                  variant="outline"
+                  size="compact"
+                  className="cursor-grab touch-none active:cursor-grabbing"
                   type="button"
                   onPointerDown={(event) => onChipPointerDown(event, kind)}
                   onPointerMove={onChipPointerMove}
@@ -562,7 +563,7 @@ export function LayoutEditor({
             </TooltipPopup>
           </Tooltip>
         ))}
-        <span className="ms-auto text-caption text-dim-foreground">
+        <span className="ms-auto text-2xs text-muted-foreground">
           {chipDrag
             ? gt`Edges extend`
             : stripPreview === "always-shrink"
@@ -657,7 +658,7 @@ function PreviewPane({
 }) {
   return (
     <div
-      className="absolute flex flex-col overflow-hidden rounded-item bg-background"
+      className="absolute flex flex-col overflow-hidden rounded-md bg-background"
       style={slotStyle(rect)}
     >
       <PaneTab icon={Icon} label={label} badge={badge} />
@@ -678,12 +679,12 @@ function PaneTab({
 }) {
   return (
     <span className="flex h-5 min-w-0 shrink-0 items-start">
-      <PaneNotchTab className="h-5 gap-1.25 px-1.75 text-caption text-foreground">
+      <PaneNotchTab className="h-5 gap-1.25 px-1.75 text-2xs text-foreground">
         <Icon aria-hidden className="size-2.75 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{label}</span>
       </PaneNotchTab>
       {badge !== null ? (
-        <span className="ms-auto mt-0.5 me-0.5 shrink-0 rounded-badge bg-foreground/8 px-1.5 text-micro leading-4.5 text-muted-foreground tabular-nums">
+        <span className="ms-auto mt-0.5 me-0.5 shrink-0 rounded-full bg-foreground/8 px-1.5 text-3xs leading-4.5 text-muted-foreground tabular-nums">
           {percent(badge)}
         </span>
       ) : null}
@@ -705,7 +706,7 @@ function PreviewPill({
   return (
     <span
       className={cn(
-        "pointer-events-none absolute z-10 flex h-6 items-center gap-1.5 rounded-control bg-strong-foreground px-2 text-meta whitespace-nowrap text-background shadow-lg",
+        "pointer-events-none absolute z-10 flex h-6 items-center gap-1.5 rounded-md bg-foreground px-2 text-xs whitespace-nowrap text-background shadow-lg",
         className,
       )}
       style={style}
@@ -720,7 +721,7 @@ function ChipGhost({ kind }: { kind: LayoutPaneKind }) {
   const messages = useMessages();
   const { label, icon: Icon } = paneKindMeta(kind);
   return (
-    <div className="flex h-6.5 items-center gap-1.5 rounded-item surface-popover px-2.25 text-meta text-foreground shadow-lg">
+    <div className="flex h-6.5 items-center gap-1.5 rounded-md bg-popover px-2.25 text-xs text-foreground shadow-lg">
       <Icon aria-hidden className="size-3 text-muted-foreground" />
       {messages(label)}
     </div>
@@ -749,18 +750,15 @@ function TemplatePane({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        render={
-          <ContentButton
-            variant="panel"
-            type="button"
-            aria-label={gt`${{ kind: label }} pane`}
-            className="absolute"
-            style={slotStyle(slot.rect)}
-          />
-        }
+        type="button"
+        aria-label={gt`${{ kind: label }} pane`}
+        className="group/pane absolute cursor-pointer"
+        style={slotStyle(slot.rect)}
       >
-        <PaneTab icon={Icon} label={label} badge={slot.badge} />
-        <LayoutPaneSkeleton shape={shape} />
+        <span className="flex size-full flex-col overflow-hidden rounded-md bg-background text-start group-aria-expanded/pane:ring-1 group-aria-expanded/pane:ring-inset group-aria-expanded/pane:ring-foreground/70">
+          <PaneTab icon={Icon} label={label} badge={slot.badge} />
+          <LayoutPaneSkeleton shape={shape} />
+        </span>
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" width="sm" padding="compact">
         <PanePopoverBody
@@ -903,13 +901,13 @@ function PanePopoverBody({
               onKeyUp={commitShare}
               onBlur={commitShare}
             />
-            <span className="w-9 text-end text-meta text-foreground tabular-nums">
+            <span className="w-9 text-end text-xs text-foreground tabular-nums">
               {percent(share)}
             </span>
           </div>
         </PopoverSection>
       ) : null}
-      <div className="my-1 h-px bg-divider" />
+      <div className="my-1 h-px bg-border" />
       <PopoverAction
         icon={Columns2Icon}
         label={gt`Split right`}
@@ -934,16 +932,16 @@ function PanePopoverBody({
   );
 }
 
-export function PopoverSection({ label, children }: { label: string; children: ReactNode }) {
+function PopoverSection({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5 p-1.5">
-      <span className="text-caption text-dim-foreground">{label}</span>
+      <span className="text-2xs text-muted-foreground">{label}</span>
       {children}
     </div>
   );
 }
 
-export function PopoverAction({
+function PopoverAction({
   icon: Icon,
   label,
   shortcut,
@@ -959,12 +957,13 @@ export function PopoverAction({
   onClick: () => void;
 }) {
   return (
-    <ContentButton
-      variant={destructive ? "action-row-destructive" : "action-row"}
+    <Button
+      variant={destructive ? "ghost-destructive" : "ghost"}
+      size="compact"
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="w-full"
+      className="w-full justify-start text-start"
     >
       <Icon
         aria-hidden
@@ -974,8 +973,8 @@ export function PopoverAction({
         )}
       />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {shortcut ? <span className="text-meta text-dim-foreground">{shortcut}</span> : null}
-    </ContentButton>
+      {shortcut ? <span className="text-xs text-muted-foreground">{shortcut}</span> : null}
+    </Button>
   );
 }
 
@@ -1060,7 +1059,7 @@ function DividerReadout({ divider, share }: { divider: DividerSlot; share: numbe
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute z-20 flex h-6.5 -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-control bg-strong-foreground px-2.5 text-meta text-background tabular-nums shadow-lg"
+      className="pointer-events-none absolute z-20 flex h-6.5 -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-md bg-foreground px-2.5 text-xs text-background tabular-nums shadow-lg"
       style={style}
     >
       {divider.kind === "pane" ? gt`Top ${{ share: first }}%` : gt`Left ${{ share: first }}%`}
@@ -1122,7 +1121,7 @@ function DropFeedback({
             className={cn(
               "absolute rounded-full",
               side === "left" || side === "right" ? "-translate-y-1/2" : "-translate-x-1/2",
-              isTarget(slot, side) ? "bg-strong-foreground" : "bg-foreground/25",
+              isTarget(slot, side) ? "bg-foreground" : "bg-foreground/25",
             )}
             style={gripStyle(slot, side)}
           />
@@ -1131,27 +1130,27 @@ function DropFeedback({
       <div
         className={cn(
           "absolute inset-y-0 -left-1.5 w-0.75 rounded-full",
-          edgeActive("left") ? "bg-strong-foreground" : "bg-foreground/25",
+          edgeActive("left") ? "bg-foreground" : "bg-foreground/25",
         )}
       />
       <div
         className={cn(
           "absolute inset-y-0 -right-1.5 w-0.75 rounded-full",
-          edgeActive("right") ? "bg-strong-foreground" : "bg-foreground/25",
+          edgeActive("right") ? "bg-foreground" : "bg-foreground/25",
         )}
       />
       <div
         className={cn(
           "absolute inset-x-0 -bottom-1.5 h-0.75 rounded-full",
-          edgeActive("bottom") ? "bg-strong-foreground" : "bg-foreground/25",
+          edgeActive("bottom") ? "bg-foreground" : "bg-foreground/25",
         )}
       />
       {zone && target ? (
         <div
-          className="absolute flex items-end justify-center rounded-item border border-strong-foreground/80 bg-strong-foreground/6 pb-2"
+          className="absolute flex items-end justify-center rounded-md border border-foreground/80 bg-foreground/6 pb-2"
           style={slotStyle(zone)}
         >
-          <span className="flex h-6 items-center gap-1.5 rounded-control bg-strong-foreground px-2 text-meta whitespace-nowrap text-background shadow-lg">
+          <span className="flex h-6 items-center gap-1.5 rounded-md bg-foreground px-2 text-xs whitespace-nowrap text-background shadow-lg">
             {dropLabel(target, messages)}
           </span>
         </div>

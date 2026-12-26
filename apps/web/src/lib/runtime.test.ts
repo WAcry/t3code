@@ -11,56 +11,73 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const answers = (...values: Array<boolean | null>) => {
+  let call = 0;
+  return (): boolean | null => values[Math.min(call++, values.length - 1)] ?? null;
+};
+
 describe("web runtime relay telemetry policy", () => {
   it.each([
     {
       surface: "desktop opt-out",
-      desktopBridge: {
-        getRelayTelemetryEnabled: () => false,
-        getAppBranding: () => null,
-        getLocalEnvironmentEnabled: () => true,
-      },
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => false },
     },
     {
-      surface: "desktop opt-in",
-      desktopBridge: {
-        getRelayTelemetryEnabled: () => true,
-        getAppBranding: () => null,
-        getLocalEnvironmentEnabled: () => true,
-      },
+      surface: "desktop enabled",
+      tier: "full" as const,
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => true },
     },
     {
-      surface: "ordinary browser",
+      surface: "desktop enabled while this device's level is still loading",
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => true },
+      tier: null,
+    },
+    {
+      surface: "desktop enabled with this device at Off",
+      desktopBridge: { getRelayTelemetryEnabled: (): boolean => true },
+      tier: "off" as const,
+    },
+    {
+      surface: "desktop opt-out found in the login shell",
+      desktopBridge: { getRelayTelemetryEnabled: answers(null, false, true) },
+    },
+    {
+      surface: "browser before its server has answered",
       desktopBridge: undefined,
     },
     {
-      surface: "hosted web",
+      surface: "browser whose server opted out",
       desktopBridge: undefined,
-      hostedChannel: "latest",
+      server: false,
     },
-  ])("blocks relay export from $surface", async ({ desktopBridge, hostedChannel }) => {
+  ])("applies $surface before the first relay span", async (surface) => {
+    const { desktopBridge } = surface;
     vi.resetModules();
-    vi.stubEnv("VITE_HOSTED_APP_CHANNEL", hostedChannel);
     vi.stubEnv("T3CODE_TELEMETRY_ENABLED", "true");
+    vi.stubEnv("T3CODE_TELEMETRY_TIER", "full");
     vi.stubEnv("T3CODE_OTEL_SDK_DISABLED", "false");
     vi.stubEnv("OTEL_SDK_DISABLED", "false");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_URL", "https://telemetry.example.test/v1/traces");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_DATASET", "relay-test");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_TOKEN", "test-token");
-    // The runtime graph loads stores that register page lifecycle listeners.
-    vi.stubGlobal("window", { desktopBridge, addEventListener: vi.fn() });
+    vi.stubEnv("VITE_HOSTED_APP_URL", "https://app.example.test");
+    vi.stubGlobal("window", {
+      desktopBridge,
+      location: "location" in surface ? surface.location : undefined,
+    });
     const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
     vi.stubGlobal("fetch", fetchFn);
     // Re-import after setting runtime policy: static initialization creates the exporter layer.
     const { runtime: freshRuntime } = await import("./runtime");
-    const { configureClientTracing } = await import("../observability/clientTracing");
-    const { hasDelegate, setDelegate } = await import("../observability/clientTracer");
+    const { setDelegate } = await import("../observability/clientTracer");
+    const publicConfig = await import("../cloud/publicConfig");
+    if ("server" in surface) publicConfig.setServerRelayTelemetry(surface.server);
+    // Relay traces also need this device's own telemetry level.
+    publicConfig.setClientTelemetryTier("tier" in surface ? surface.tier : "minimal");
+    expect(publicConfig.getClientTelemetryTier()).toBe("off");
     const userSpans: Array<string> = [];
 
     try {
-      await configureClientTracing();
-      expect(hasDelegate()).toBe(false);
-
       expect(
         await freshRuntime.runPromise(
           Effect.succeed("relay operation completed").pipe(

@@ -5,7 +5,7 @@ T3 Code 启动 Codex 线程时，通过 `config` 覆盖强制开启 `tools.updat
 ### 必须保留的行为
 
 - `CODEX_THREAD_CONFIG` 中 `tools.update_plan.enabled` 为 `false`，其余键（`mcp_optional_startup_grace_ms`、`features.concurrent_reasoning_summaries`）不变。
-- Codex 线程的 `thread/start` 与 `thread/resume` 请求都携带该配置，不因恢复会话而改回 `true`。
+- Codex 线程的 `thread/start`、`thread/resume` 和 `thread/fork` 请求都携带该配置，不因恢复会话而改回 `true`。
 
 ### 取舍
 
@@ -18,5 +18,5 @@ T3 Code 启动 Codex 线程时，通过 `config` 覆盖强制开启 `tools.updat
 
 ### 验证
 
-1. `apps/server` 中 `CodexAdapterV2.test.ts` 的线程配置断言通过，并断言 `tools.update_plan.enabled` 为 `false`。
+1. `apps/server` 中 `CodexAdapter.test.ts` 的线程配置断言通过，并断言 `tools.update_plan.enabled` 为 `false`。
 2. 启动候选服务端，新建 Codex 线程并要求其更新计划，确认 Codex 不调用 `update_plan`。

@@ -40,7 +40,12 @@ const THREAD_KEYBINDING_COMMANDS = [
   "thread.editQueuedMessage",
   "thread.previous",
   "thread.next",
+  "thread.previousTurn",
+  "thread.nextTurn",
+  "thread.recent.next",
+  "thread.recent.previous",
   "thread.copyReference",
+  "thread.toggleRead",
   "thread.settle",
   "thread.pin",
   "thread.popout",
@@ -104,6 +109,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "terminal.previous",
   "terminal.next",
   "rightPanel.toggle",
+  "rightPanel.new",
   "threadPanel.toggle",
   "rightPanel.toggleMaximized",
   "rightPanel.close",
@@ -143,13 +149,13 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.new",
   "chat.newLocal",
   "chat.newWithoutProject",
-  "chat.citeSelection",
   "tab.new",
   "tab.next",
   "tab.previous",
   "tab.close",
   ...LAYOUT_KEYBINDING_COMMANDS,
   "chat.find",
+  "chat.citeSelection",
   "editor.openFavorite",
   "git.commitPush",
   "usage.cost",
@@ -172,15 +178,8 @@ export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
   Schema.Literal(".run"),
 ]);
 
-/**
- * Commands that no longer do anything. They still decode, so a keybindings.json
- * that names one stays valid; settings no longer offers them.
- */
-const RETIRED_KEYBINDING_COMMANDS = ["rightPanel.new", "rightPanel.toggleMaximized"] as const;
-
 export const KeybindingCommand = Schema.Union([
   Schema.Literals(STATIC_KEYBINDING_COMMANDS),
-  Schema.Literals(RETIRED_KEYBINDING_COMMANDS),
   SCRIPT_RUN_COMMAND_PATTERN,
 ]);
 export type KeybindingCommand = typeof KeybindingCommand.Type;

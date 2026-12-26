@@ -7,6 +7,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../components/ui/e
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { useReturnToMainWindow } from "../threadPopoutActions";
 
+import { connectBrowserSurfaceFocus } from "./browserSurfaceFocus";
 import { observeResize } from "../lib/observeResize";
 import {
   acquireBrowserSurface,
@@ -347,6 +348,7 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
     updateRef.current = update;
     update("start");
     const stopTracking = trackBrowserSurfaceSlot(element, update);
+    const disconnectFocus = connectBrowserSurfaceFocus(element, tabId);
     const observed: Element[] = [element];
     // Inline shells animate without resizing the slot, so observe the shell too.
     const panel = element.closest('[data-preview-panel-mode="inline"]');
@@ -364,6 +366,7 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
       if (slotRef.current === element) slotRef.current = null;
       stopObserving();
       sheet?.removeEventListener("transitionend", onGeometryChange);
+      disconnectFocus();
       stopTracking();
       if (updateRef.current === update) updateRef.current = null;
       lease.release();
@@ -393,6 +396,7 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
         ref={attachSurface}
         className={className}
         data-browser-surface-slot={tabId}
+        data-browser-surface-visible={visible ? "" : undefined}
         // A modal sheet aria-hides the webview's fixed layer, so the slot adopts it in the
         // accessibility tree; the webview cannot move into the sheet without losing its guest.
         aria-owns={lifted !== null && visible ? browserSurfaceElementId(tabId) : undefined}

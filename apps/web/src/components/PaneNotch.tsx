@@ -3,7 +3,6 @@ import { useRender } from "@base-ui/react/use-render";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { useMediaQuery } from "../hooks/useMediaQuery";
-import { useTheme } from "../hooks/useTheme";
 import { useLayoutPane } from "../layout/layoutPaneContext";
 import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
@@ -139,15 +138,9 @@ function observeNotchGap(notch: HTMLDivElement, side: "left" | "right"): () => v
   };
 }
 
-/**
- * Whether pane tabs sit on a bar and the active one joins its pane (index.css,
- * connected pane tabs): from md up, except under light, black chrome, which
- * keeps the notch.
- */
+/** Mobile panes keep the notch instead of a full tab bar. */
 function useConnectedPaneTabs(): boolean {
-  const isMobile = useMediaQuery("max-md");
-  const { blackChrome, resolvedTheme } = useTheme();
-  return !isMobile && !(blackChrome && resolvedTheme === "light");
+  return !useMediaQuery("max-md");
 }
 
 /** Render first inside a positioned pane header starting at the pane edge. Keep the plus last so the

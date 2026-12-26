@@ -1,9 +1,9 @@
-import { EnvironmentId, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render, type Screen } from "../../../test/render";
-import { makeThreadProjectionFixture } from "../../test-fixtures";
 
 const { read, toast } = vi.hoisted(() => ({
   read: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -13,8 +13,8 @@ const { read, toast } = vi.hoisted(() => ({
 const childEnvironmentId = EnvironmentId.make("child-environment");
 const childThreadId = ThreadId.make("child-thread");
 const parentEnvironmentId = EnvironmentId.make("parent-environment");
+// The panel reads only identity, lineage and delegation from the current thread.
 const child = {
-  ...makeThreadProjectionFixture().thread,
   id: childThreadId,
   title: "Child",
   lineage: { rootThreadId: childThreadId, parentThreadId: null, relationshipToParent: null },
@@ -53,7 +53,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironment: (() => ({ label: "Linked" })) as never,
+  useEnvironmentLabel: () => "Linked",
 }));
 vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();

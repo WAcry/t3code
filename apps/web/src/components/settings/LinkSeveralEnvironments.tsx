@@ -8,11 +8,8 @@ import {
   runLinkBatch,
 } from "@t3tools/client-runtime/link-batch";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages, plural, part, n } from "gt-react";
 import { useId, useRef, useState } from "react";
@@ -49,7 +46,7 @@ export function LinkSeveralEnvironmentsAction({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="xs" variant="secondary" onClick={() => setOpen(true)}>
+      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
         <T>Link several…</T>
       </Button>
       <LinkSeveralEnvironmentsDialog
@@ -233,7 +230,7 @@ export function LinkSeveralEnvironmentsDialog({
             }}
           >
             {candidates.length === 0 ? (
-              <p className="text-body text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {presetOnly ? (
                   <T>This app is not connected to any of the machines you picked.</T>
                 ) : (
@@ -243,7 +240,7 @@ export function LinkSeveralEnvironmentsDialog({
             ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-meta text-foreground">
+                  <span className="text-xs font-medium text-foreground">
                     <T>Machines</T>
                   </span>
                   <Button
@@ -267,7 +264,7 @@ export function LinkSeveralEnvironmentsDialog({
                 {linksState === "loaded" ? null : (
                   <div
                     role="status"
-                    className="flex items-center justify-between gap-2 text-meta text-muted-foreground"
+                    className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
                   >
                     {linksState === "loading" ? (
                       <T>Checking which machines are already linked…</T>
@@ -279,7 +276,7 @@ export function LinkSeveralEnvironmentsDialog({
                         <Button
                           type="button"
                           size="xs"
-                          variant="secondary"
+                          variant="outline"
                           disabled={links.isPending}
                           onClick={links.refresh}
                         >
@@ -316,7 +313,7 @@ export function LinkSeveralEnvironmentsDialog({
                             : linkBatchBlockLabel(blocked, m);
                     return (
                       <li key={id}>
-                        <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-body has-data-disabled:cursor-default">
+                        <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm has-data-disabled:cursor-default">
                           <Checkbox
                             checked={available && selected.has(id)}
                             disabled={busy || !available}
@@ -327,14 +324,16 @@ export function LinkSeveralEnvironmentsDialog({
                             className="size-4 shrink-0 text-muted-foreground"
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-label">{machine.label}</span>
+                            <span dir="auto" className="block truncate font-medium">
+                              {machine.label}
+                            </span>
                             {outcome?.kind === "failed" && outcome.detail !== null ? (
-                              <span className="block text-meta text-destructive">
+                              <span className="block text-xs text-destructive">
                                 {outcome.detail}
                               </span>
                             ) : null}
                             {back?.kind === "failed" ? (
-                              <span className="block text-meta text-destructive">
+                              <span className="block text-xs text-destructive">
                                 {gt`Could not link back: ${{ reason: back.detail ?? linkBatchFailureLabel(back.failure, m) }}`}
                               </span>
                             ) : null}
@@ -343,8 +342,8 @@ export function LinkSeveralEnvironmentsDialog({
                             <span
                               className={
                                 outcome?.kind === "failed" || back?.kind === "failed"
-                                  ? "shrink-0 text-meta text-destructive"
-                                  : "shrink-0 text-meta text-muted-foreground"
+                                  ? "shrink-0 text-xs text-destructive"
+                                  : "shrink-0 text-xs text-muted-foreground"
                               }
                             >
                               {status}
@@ -358,7 +357,7 @@ export function LinkSeveralEnvironmentsDialog({
               </div>
             )}
             {unlisted > 0 ? (
-              <p className="text-meta text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {gt`${plural(
                   { count: unlisted },
                   {
@@ -369,7 +368,7 @@ export function LinkSeveralEnvironmentsDialog({
               </p>
             ) : null}
             {outcomes.size > 0 && !busy ? (
-              <p role="status" className="text-meta text-muted-foreground">
+              <p role="status" className="text-xs text-muted-foreground">
                 {summary.failed.length === 0
                   ? gt`${plural(
                       { linked: summary.linked },
@@ -392,17 +391,17 @@ export function LinkSeveralEnvironmentsDialog({
             ) : null}
             <LinkAccessPicker value={access} onChange={setAccess} disabled={busy} />
             {backOffered && sourceLabel !== undefined ? (
-              <label className="flex cursor-pointer items-start gap-2.5 text-body has-data-disabled:cursor-default">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm has-data-disabled:cursor-default">
                 <Checkbox
                   checked={alsoLinkBack}
                   disabled={busy}
                   onCheckedChange={setAlsoLinkBack}
                 />
                 <span className="min-w-0 space-y-0.5">
-                  <span className="block text-label text-foreground">
+                  <span className="block font-medium text-foreground">
                     {gt`Also link each machine back to ${{ source: sourceLabel }}`}
                   </span>
-                  <span className="block text-meta text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {gt`Agents there can then work on ${{ source: sourceLabel }} too.`}
                     {alsoLinkBack && oneWayOnly > 0
                       ? ` ${gt`${plural(
@@ -420,7 +419,7 @@ export function LinkSeveralEnvironmentsDialog({
           </form>
         </DialogPanel>
         <DialogFooter variant="bare">
-          <DialogClose disabled={busy} render={<Button variant="secondary" type="button" />}>
+          <DialogClose disabled={busy} render={<Button variant="outline" type="button" />}>
             {outcomes.size > 0 ? gt`Done` : gt`Cancel`}
           </DialogClose>
           {outcomes.size > 0 && !busy && chosen.length === 0 ? null : (
